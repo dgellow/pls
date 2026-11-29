@@ -43,8 +43,18 @@ const NODE_SHA256: Record<string, string> = {
   'win-x64/node.exe': 'f5109dc868ec38703ad8f305e0aceece717cb60d4889873f434017af4e96cccb',
 };
 
-/** The Node version the darwin-x64 package needs: `import.meta.main` is set from 22.18. */
-const BUNDLE_NODE = '22.18.0';
+/**
+ * The Node version the darwin-x64 package needs: `--use-env-proxy`, with which
+ * fetch follows HTTPS_PROXY as Deno does, exists from 22.21.0.
+ */
+const BUNDLE_NODE = '22.21.0';
+
+/**
+ * How pls runs on Node. Node's fetch ignores HTTPS_PROXY, HTTP_PROXY and
+ * NO_PROXY unless asked; Deno, which the binaries were built with until 0.9,
+ * follows them. Node 22 warns that the proxy agent is experimental.
+ */
+const NODE_ARGS = ['--use-env-proxy', '--disable-warning=UNDICI-EHPA'];
 
 interface Platform {
   /** `${process.platform}-${process.arch}` */
@@ -181,6 +191,7 @@ for (const platform of platforms) {
       // has to be made on the target's platform.
       useCodeCache: false,
       useSnapshot: false,
+      execArgv: NODE_ARGS,
       // The user's NODE_OPTIONS must not change how pls runs.
       execArgvExtension: 'none',
     };
@@ -207,7 +218,7 @@ for (const platform of platforms) {
   await Deno.writeTextFile(`${pkgDir}/package.json`, JSON.stringify(pkgJson, null, 2) + '\n');
 
   const { size } = await Deno.stat(output);
-  console.log(`  ${pkg}: ${(size / 1024 / 1024).toFixed(1)} MB`);
+  console.log(`  ${pkg}: ${(size / 1e6).toFixed(1)} MB`);
 }
 
 await Deno.remove('./npm/.build', { recursive: true });
@@ -233,6 +244,7 @@ const EXECUTABLES = ${JSON.stringify(executables)};
 // Platforms whose package holds the JavaScript bundle, run on this Node.
 const SCRIPTS = ${JSON.stringify(scripts)};
 const SCRIPT_NODE = ${JSON.stringify(BUNDLE_NODE)};
+const SCRIPT_NODE_ARGS = ${JSON.stringify(NODE_ARGS)};
 
 const key = \`\${process.platform}-\${process.arch}\`;
 const file = EXECUTABLES[key] || SCRIPTS[key];
@@ -282,7 +294,7 @@ if (SCRIPTS[key]) {
     process.exit(1);
   }
   program = process.execPath;
-  args = [binPath, ...args];
+  args = [...SCRIPT_NODE_ARGS, binPath, ...args];
 }
 
 try {

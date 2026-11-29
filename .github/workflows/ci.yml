@@ -81,6 +81,9 @@ jobs:
       - name: Release a scratch repository
         run: scripts/smoke_release ./npm/pls-linux-x64/bin/pls
 
+      - name: Send GitHub requests through HTTPS_PROXY
+        run: node scripts/proxy_check.mjs ./npm/pls-linux-x64/bin/pls
+
       - name: Test npm install
         run: |
           cd /tmp
@@ -119,7 +122,7 @@ jobs:
           - runner: macos-15-intel
             package: pls-darwin-x64
             binary: pls.mjs
-            node: '22.18.0'
+            node: '22.21.0'
           - runner: macos-latest
             package: pls-darwin-arm64
             binary: pls
@@ -159,6 +162,10 @@ jobs:
         shell: bash
         run: scripts/smoke_release "npm/${{ matrix.package }}/bin/${{ matrix.binary }}"
 
+      - name: Send GitHub requests through HTTPS_PROXY with the binary
+        if: matrix.package != 'pls-darwin-x64'
+        run: node scripts/proxy_check.mjs "npm/${{ matrix.package }}/bin/${{ matrix.binary }}"
+
       # From the tarballs `npm publish` would upload. Relative paths: bash on
       # Windows reads the backslashes of $RUNNER_TEMP as escapes.
       - name: Install the tarballs and release a scratch repository
@@ -169,3 +176,4 @@ jobs:
           (cd "npm/${{ matrix.package }}" && npm pack --pack-destination ../../.smoke/tgz)
           (cd .smoke/app && npm init -y > /dev/null && npm install ../tgz/*.tgz && npx pls --version)
           scripts/smoke_release node .smoke/app/node_modules/@dgellow/pls/pls.js
+          node scripts/proxy_check.mjs node .smoke/app/node_modules/@dgellow/pls/pls.js

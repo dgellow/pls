@@ -290,7 +290,10 @@ and Windows (x64): a Node.js 26 single executable application, which needs no No
 - **Linux:** the executable needs `libatomic.so.1`. GitHub's Ubuntu runners have it; slim container
   images may not (`apt-get install libatomic1`, `apk add libatomic`, `dnf install libatomic`).
 - **macOS on Intel:** Node does not support single executables there, so pls runs on the Node that
-  npm runs on, which has to be Node 22.18 or later.
+  npm runs on, which has to be Node 22.21 or later.
+- **Proxies:** pls follows `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY`.
+- **Certificate authorities:** extra ones go in `NODE_EXTRA_CA_CERTS` (a PEM file). The Deno-built
+  binaries of pls 0.9 and earlier read `DENO_CERT` instead.
 
 ## Development
 
