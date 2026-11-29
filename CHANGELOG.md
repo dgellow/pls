@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.8.1
+
+### Features
+
+- report the bump that pls sync commits
+
+### Tests
+
+- release commits with non-ASCII text, no type and a breaking footer
+
 ## 0.8.0
 
 ### ⚠️ Breaking Changes
