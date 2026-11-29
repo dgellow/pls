@@ -251,17 +251,25 @@ Deno.test('sim: rulesets apply to git pushes and API writes alike', async () => 
   }
 });
 
-Deno.test('sim: the contents API carries no content above 1 MB', async () => {
+// Checked against api.github.com on 2026-11-29 (SAM-77): 1,048,575 bytes come
+// with base64 content, 1,048,576 bytes and more with none, for the default and
+// the object media type alike.
+Deno.test('sim: the contents API carries no content from 1 MiB on', async () => {
   const f = await fixture();
   try {
     await f.git(
-      `head -c 1200000 /dev/zero | tr '\\0' 'x' > big.txt && git add -A && git commit -qm 'chore: big' && ` +
-        `git push -q origin main`,
+      `head -c 1048575 /dev/zero | tr '\\0' 'x' > below.txt && ` +
+        `head -c 1048576 /dev/zero | tr '\\0' 'x' > limit.txt && ` +
+        `git add -A && git commit -qm 'chore: big' && git push -q origin main`,
     );
-    const big = await f.api('GET', '/repos/acme/widget/contents/big.txt');
-    assertEquals(big.json.encoding, 'none');
-    assertEquals(big.json.content, '');
-    assertEquals(big.json.size, 1200000);
+    const below = await f.api('GET', '/repos/acme/widget/contents/below.txt');
+    assertEquals(below.json.encoding, 'base64');
+    assertEquals(below.json.size, 1048575);
+
+    const limit = await f.api('GET', '/repos/acme/widget/contents/limit.txt');
+    assertEquals(limit.json.encoding, 'none');
+    assertEquals(limit.json.content, '');
+    assertEquals(limit.json.size, 1048576);
   } finally {
     await f.close();
   }

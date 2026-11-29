@@ -401,8 +401,9 @@ const routes: Array<[string, RegExp, Handler]> = [
         { resource: 'Blob', field: 'data', code: 'too_large' },
       ]);
     }
-    // Between 1 and 100 MB the JSON media type carries no content.
-    const large = bytes.length > 1024 * 1024;
+    // From 1 MiB (1,048,576 bytes) to 100 MB the JSON media types carry no
+    // content: checked against api.github.com, default and object media type.
+    const large = bytes.length >= 1024 * 1024;
     return json({
       type: 'file',
       encoding: large ? 'none' : 'base64',
