@@ -356,3 +356,41 @@ Deno.test('sim: Actions trigger rules, shallow checkout and token lifetime', asy
     await f.close();
   }
 });
+
+Deno.test('sim: answers for github.com and api.github.com through its HTTPS proxy', async () => {
+  const f = await fixture();
+  const github = f.sim.endpoints('github.com');
+  const client = Deno.createHttpClient({
+    proxy: { url: github.env.HTTPS_PROXY },
+    caCerts: [await Deno.readTextFile(f.sim.caFile)],
+  });
+  try {
+    const header = `AUTHORIZATION: basic ${btoa(`x-access-token:${f.pat.value}`)}`;
+    const clone = await f.git(
+      `export HTTPS_PROXY=${github.env.HTTPS_PROXY} && ` +
+        `export GIT_SSL_CAINFO=${github.env.GIT_SSL_CAINFO} && ` +
+        `git -c http.https://github.com/.extraheader="${header}" clone -q ` +
+        `${github.remote('acme', 'widget')} clone && cat clone/a.txt`,
+    );
+    assertEquals(clone.code, 0, clone.out);
+    assertEquals(clone.out.trim(), 'one');
+
+    const res = await fetch('https://api.github.com/repos/acme/widget', {
+      client,
+      headers: { authorization: `Bearer ${f.pat.value}` },
+    });
+    const body = await res.json();
+    assertEquals(res.status, 200);
+    assertEquals(body.url, 'https://api.github.com/repos/acme/widget');
+    assertEquals(body.html_url, 'https://github.com/acme/widget');
+
+    // Any other host is refused, and the attempt is recorded as something not simulated.
+    await assertRejects(() => fetch('https://example.com/', { client }));
+    assert(
+      f.sim.calls.some((c) => c.route.startsWith('CONNECT example.com:443') && c.unimplemented),
+    );
+  } finally {
+    client.close();
+    await f.close();
+  }
+});

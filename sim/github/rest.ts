@@ -77,7 +77,7 @@ function api(ctx: RequestContext, repo: Repo): string {
 }
 
 function html(ctx: RequestContext, repo: Repo): string {
-  return `${ctx.baseUrl}/${repo.full}`;
+  return `${ctx.webUrl}/${repo.full}`;
 }
 
 function gitCommitJson(ctx: RequestContext, repo: Repo, c: CommitInfo): Record<string, unknown> {
@@ -342,7 +342,7 @@ const routes: Array<[string, RegExp, Handler]> = [
       ...ctx.model.repoPayload(repo),
       html_url: html(ctx, repo),
       url: api(ctx, repo),
-      clone_url: `${ctx.baseUrl}/${repo.full}.git`,
+      clone_url: `${ctx.webUrl}/${repo.full}.git`,
       allow_merge_commit: repo.settings.allow_merge_commit,
       allow_squash_merge: repo.settings.allow_squash_merge,
       allow_rebase_merge: repo.settings.allow_rebase_merge,
@@ -1125,7 +1125,7 @@ export async function handleRest(ctx: RequestContext): Promise<Response> {
       json({
         ...actor,
         url: `${ctx.baseUrl}/users/${actor.login}`,
-        html_url: `${ctx.baseUrl}/${actor.login}`,
+        html_url: `${ctx.webUrl}/${actor.login}`,
       }),
     );
   }

@@ -194,7 +194,7 @@ const handlers: Array<{ name: string; test: (query: string) => boolean; run: Gra
           name: r.name,
           tag: r.draft ? null : { name: r.tag_name },
           tagCommit: oid ? { oid } : null,
-          url: `${ctx.baseUrl}/${repo.full}/releases/tag/${r.tag_name}`,
+          url: `${ctx.webUrl}/${repo.full}/releases/tag/${r.tag_name}`,
           description: r.body ?? '',
           isDraft: r.draft,
         });
