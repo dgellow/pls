@@ -3,11 +3,13 @@
  *
  * Pure functions, no I/O.
  *
- * NOTE: HTML formatting (<details>, <br>, indentation) is optimized for
- * GitHub's markdown renderer. Other platforms may render differently.
+ * One rendering of a release serves CHANGELOG.md and the release PR, so the
+ * PR shows what gets merged. The PR adds a reference to each entry's commit,
+ * in the form its code host links (DescriptionFormat.commitReference).
  */
 
 import type { Commit, CommitType, VersionBump } from './types.ts';
+import type { RevisionId } from './vcs.ts';
 import { groupByType } from './commits.ts';
 
 /** Section headings for commit types */
@@ -48,53 +50,43 @@ export const SECTION_ORDER: ReadonlyArray<CommitType | null> = [
   'revert',
 ];
 
+/** Text that refers to the commit `rev` in the output being written. */
+export type CommitReference = (rev: RevisionId) => string;
+
 /**
  * Format a single commit for changelog.
  * @param inBreakingSection Whether this is shown in the dedicated breaking changes section
  */
-function formatCommit(commit: Commit, inBreakingSection = false): string {
+function formatCommit(
+  commit: Commit,
+  inBreakingSection: boolean,
+  reference: CommitReference | undefined,
+): string {
   const scope = commit.scope ? `**${commit.scope}:** ` : '';
   // Only show breaking prefix if not already in breaking section
   const breaking = commit.breaking && !inBreakingSection ? '⚠️ BREAKING: ' : '';
-  const summary = `- ${breaking}${scope}${commit.description}`;
-
-  // If commit has a body, show it
-  if (commit.body && commit.body.trim()) {
-    // Escape HTML entities, then replace blank lines with <br> for GitHub markdown
-    const escaped = commit.body
-      .trim()
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;');
-    const body = escaped.split(/\n\n+/).join('<br>\n');
-
-    // Breaking changes: show body directly (important to see), no indentation
-    if (commit.breaking) {
-      return `${summary}\n\n${body}`;
-    }
-
-    // Non-breaking: collapsible on same line, content indented to stay with list item
-    // GitHub quirks: <details> on same line, content indented, </details> flush left, empty line after
-    const indentedBody = body.split('\n').map((line) => `  ${line}`).join('\n');
-    return `${summary} <details><summary>Details</summary>\n${indentedBody}\n</details>\n`;
-  }
-
-  return summary;
+  const ref = reference ? ` (${reference(commit.rev)})` : '';
+  return `- ${breaking}${scope}${commit.description}${ref}`;
 }
 
 /**
  * Generate changelog section for a commit type.
  */
-function formatSection(type: CommitType | null, commits: Commit[]): string {
+function formatSection(
+  type: CommitType | null,
+  commits: Commit[],
+  reference: CommitReference | undefined,
+): string {
   const label = type === null ? UNTYPED_LABEL : TYPE_LABELS[type];
-  const items = commits.map((c) => formatCommit(c)).join('\n');
+  const items = commits.map((c) => formatCommit(c, false, reference)).join('\n');
   return `### ${label}\n\n${items}`;
 }
 
 /**
- * Generate full changelog markdown for a version bump.
+ * The changelog entries of a version bump, by section, without the version
+ * heading. With `reference`, each entry ends with a reference to its commit.
  */
-export function generateChangelog(bump: VersionBump): string {
+export function generateChangelog(bump: VersionBump, reference?: CommitReference): string {
   const sections: string[] = [];
 
   // Group commits by type
@@ -103,7 +95,7 @@ export function generateChangelog(bump: VersionBump): string {
   // Breaking changes first (special section)
   const breakingCommits = bump.commits.filter((c) => c.breaking);
   if (breakingCommits.length > 0) {
-    const items = breakingCommits.map((c) => formatCommit(c, true)).join('\n');
+    const items = breakingCommits.map((c) => formatCommit(c, true, reference)).join('\n');
     sections.push(`### ⚠️ Breaking Changes\n\n${items}`);
   }
 
@@ -116,26 +108,19 @@ export function generateChangelog(bump: VersionBump): string {
     const nonBreaking = commits.filter((c) => !c.breaking);
     if (nonBreaking.length === 0) continue;
 
-    sections.push(formatSection(type, nonBreaking));
+    sections.push(formatSection(type, nonBreaking, reference));
   }
 
   return sections.join('\n\n');
 }
 
 /**
- * Generate release notes for CHANGELOG.md (concise, no commit bodies).
- *
- * Strips commit bodies to keep CHANGELOG.md concise and avoid HTML
- * formatting (<details>, <br>) that conflicts with deno fmt.
- * Full details with bodies are shown in PR body via generateChangelog.
+ * The CHANGELOG.md entry of a version bump: its `## version` heading and the
+ * entries. Commit bodies are not part of it; the commits hold them.
  */
 export function generateReleaseNotes(bump: VersionBump): string {
   const header = `## ${bump.to}`;
-  const strippedBump = {
-    ...bump,
-    commits: bump.commits.map((c) => ({ ...c, body: null })),
-  };
-  const body = generateChangelog(strippedBump);
+  const body = generateChangelog(bump);
   return body ? `${header}\n\n${body}` : header;
 }
 

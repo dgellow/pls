@@ -13,6 +13,7 @@ import { releaseWorkflow } from './pr-release.ts';
  */
 function createMockRepo(overrides: Partial<LocalRepo> = {}): LocalRepo {
   return {
+    prDescription: { commitReference: (rev: string) => rev },
     readFile: () => Promise.resolve(null),
     fileExists: () => Promise.resolve(false),
     getCommitsSince: () => Promise.resolve([]),

@@ -15,6 +15,7 @@ import {
   updatePRBody,
 } from './pr-body.ts';
 import type { Commit, CommitType, VersionBump, VersionOption } from './types.ts';
+import type { DescriptionFormat } from './vcs.ts';
 
 const makeCommit = (type: CommitType | null, description: string): Commit => ({
   rev: 'abc123',
@@ -25,6 +26,9 @@ const makeCommit = (type: CommitType | null, description: string): Commit => ({
   body: null,
   merge: false,
 });
+
+/** References a commit by its revision, as GitHub does. */
+const format: DescriptionFormat = { commitReference: (rev) => rev };
 
 const makeBump = (from: string, to: string, type: 'major' | 'minor' | 'patch'): VersionBump => ({
   from,
@@ -251,27 +255,46 @@ Deno.test('generatePRBody', async (t) => {
       type: 'minor',
       commits: [makeCommit('feat', 'add feature')],
     };
-    const changelog = '- Added feature X\n- Fixed bug Y';
-    const body = generatePRBody(bump, changelog);
+    const body = generatePRBody(bump, format);
 
     assertEquals(body.includes('## Release 1.1.0'), true);
     assertEquals(body.includes('<!-- pls:options -->'), true);
     assertEquals(body.includes('**Current: 1.1.0**'), true);
-    assertEquals(body.includes('Added feature X'), true);
+    assertEquals(body.includes('### Features\n\n- add feature (abc123)'), true);
     assertEquals(body.includes('Version Selection'), true);
   });
 
   await t.step('includes all expected sections', () => {
     const bump = makeBump('2.0.0', '2.1.0', 'minor');
-    const body = generatePRBody(bump, 'Some changes');
+    const body = generatePRBody(bump, format);
 
     assertEquals(body.includes('automatically created by pls'), true);
     assertEquals(body.includes('Merging this PR'), true);
     assertEquals(body.includes('<details>'), true);
   });
 
+  await t.step('lists the CHANGELOG.md entry, each change with its commit reference', () => {
+    const bump: VersionBump = {
+      from: '1.0.0',
+      to: '1.1.0',
+      type: 'minor',
+      commits: [
+        { ...makeCommit('feat', 'add export'), rev: 'r1', body: 'Why.\n\nCo-authored-by: B <b@x>' },
+        { ...makeCommit('fix', 'keep the status'), rev: 'r2' },
+      ],
+    };
+    const body = generatePRBody(bump, { commitReference: (rev) => `commit:${rev}` });
+    assertStringIncludes(
+      body,
+      '### Features\n\n- add export (commit:r1)\n\n### Bug Fixes\n\n- keep the status (commit:r2)',
+    );
+    assertEquals(body.includes('Why.'), false);
+    assertEquals(body.includes('Co-authored-by'), false);
+    assertEquals(body.includes('<details><summary>Details'), false);
+  });
+
   await t.step('has no note when every commit has a type', () => {
-    const body = generatePRBody(makeBump('1.0.0', '1.1.0', 'minor'), 'changes');
+    const body = generatePRBody(makeBump('1.0.0', '1.1.0', 'minor'), format);
     assertEquals(body.includes('[!NOTE]'), false);
   });
 
@@ -286,12 +309,12 @@ Deno.test('generatePRBody', async (t) => {
         makeCommit(null, 'Response headers: declared, typed and checked'),
       ],
     };
-    const body = generatePRBody(bump, 'CHANGELOG');
+    const body = generatePRBody(bump, format);
     const note = body.indexOf(
       '> [!NOTE]\n> 2 commits do not start with a Conventional Commits type',
     );
     assertEquals(note > 0, true);
-    assertEquals(note < body.indexOf('CHANGELOG'), true);
+    assertEquals(note < body.indexOf('### Bug Fixes'), true);
     assertStringIncludes(
       body,
       'counts them as a patch change. They are listed under "Other Changes".',
@@ -461,19 +484,19 @@ Deno.test('a chosen version is marked in the PR body', async (t) => {
   const bump = makeBump('1.0.0', '1.1.0', 'minor');
 
   await t.step('a calculated current version is not an override', () => {
-    const body = generatePRBody(bump, 'changes');
+    const body = generatePRBody(bump, format);
     assertEquals(body.includes(':current:chosen'), false);
     assertEquals(getUserOverride(body), null);
     assertEquals(parseOptionsBlock(body)?.chosen, false);
   });
 
   await t.step('a ticked checkbox is an override', () => {
-    const body = generatePRBody(bump, 'changes').replace('- [ ] 2.0.0 ', '- [x] 2.0.0 ');
+    const body = generatePRBody(bump, format).replace('- [ ] 2.0.0 ', '- [x] 2.0.0 ');
     assertEquals(getUserOverride(body), '2.0.0');
   });
 
   await t.step('after a sync the chosen version is current, and still an override', () => {
-    const ticked = generatePRBody(bump, 'changes').replace(
+    const ticked = generatePRBody(bump, format).replace(
       '- [ ] 1.1.0-beta.0 ',
       '- [x] 1.1.0-beta.0 ',
     );
@@ -489,7 +512,7 @@ Deno.test('a chosen version is marked in the PR body', async (t) => {
   });
 
   await t.step('generatePRBody with a chosen version shows it as current', () => {
-    const body = generatePRBody(bump, 'changes', '2.0.0');
+    const body = generatePRBody(bump, format, '2.0.0');
     assertEquals(body.includes('## Release 2.0.0'), true);
     assertEquals(body.includes('**Current: 2.0.0** (major)'), true);
     assertEquals(getUserOverride(body), '2.0.0');
@@ -498,7 +521,7 @@ Deno.test('a chosen version is marked in the PR body', async (t) => {
   });
 
   await t.step('a ticked disabled option is not an override', () => {
-    const body = generatePRBody(makeBump('1.0.0-beta.0', '1.0.0-beta.1', 'patch'), 'changes')
+    const body = generatePRBody(makeBump('1.0.0-beta.0', '1.0.0-beta.1', 'patch'), format)
       .replace('- [ ] ~~1.0.0-alpha.0~~', '- [x] ~~1.0.0-alpha.0~~');
     assertEquals(getUserOverride(body), null);
   });

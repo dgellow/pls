@@ -360,3 +360,9 @@ Deno.test('GitHub client: the API URL and the repository names are checked up fr
     client(undefined, 'Acme-Corp_1', 'my.widget-2');
   });
 });
+
+Deno.test('GitHub pull request descriptions refer to a commit by its full SHA', () => {
+  const github = new GitHub({ owner: 'acme', repo: 'widget', token: 't' });
+  const sha = 'f785b75ed223700aea011e422dfcd5940a0a3542';
+  assertEquals(github.prDescription.commitReference(sha), sha);
+});

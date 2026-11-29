@@ -178,6 +178,35 @@ Deno.test('generateChangelog', async (t) => {
     assertEquals(SECTION_ORDER.length, COMMIT_TYPES.length + 1);
   });
 
+  await t.step('ends each entry with the reference to its commit when given one', () => {
+    const bump: VersionBump = {
+      from: '1.0.0',
+      to: '2.0.0',
+      type: 'major',
+      commits: [
+        { ...makeCommit('feat', 'add export', 'cli'), rev: 'r1' },
+        { ...makeCommit('fix', 'drop v1', null, true), rev: 'r2' },
+      ],
+    };
+    assertEquals(
+      generateChangelog(bump, (rev) => `<${rev}>`),
+      '### ⚠️ Breaking Changes\n\n- drop v1 (<r2>)\n\n### Features\n\n- **cli:** add export (<r1>)',
+    );
+    assertEquals(generateChangelog(bump).includes('<r'), false);
+  });
+
+  await t.step('leaves commit bodies out: the commit holds them', () => {
+    const bump: VersionBump = {
+      from: '1.0.0',
+      to: '1.1.0',
+      type: 'minor',
+      commits: [
+        makeCommit('feat', 'add export', null, false, 'Why and how.\n\nCo-authored-by: B <b@x>'),
+      ],
+    };
+    assertEquals(generateChangelog(bump), '### Features\n\n- add export');
+  });
+
   await t.step('returns empty for empty commits', () => {
     const bump: VersionBump = {
       from: '1.0.0',

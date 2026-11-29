@@ -64,6 +64,7 @@ function fixture(
         isPlsRelease: true,
         metadata: null,
       }),
+    prDescription: { commitReference: (rev: string) => rev },
     findPR: () => Promise.resolve(existingPR),
     updatePR: () => Promise.resolve(),
     getCommitsAhead: () => Promise.resolve(ahead),

@@ -16,8 +16,9 @@
  */
 
 import type { VersionBump, VersionOption, VersionSelection } from './types.ts';
+import type { DescriptionFormat } from './vcs.ts';
 import { untypedCommits } from './commits.ts';
-import { UNTYPED_LABEL } from './changelog.ts';
+import { generateChangelog, UNTYPED_LABEL } from './changelog.ts';
 import * as semver from '../lib/semver.ts';
 
 const OPTIONS_START = '<!-- pls:options -->';
@@ -306,20 +307,23 @@ export function untypedCommitsNote(bump: VersionBump): string {
 }
 
 /**
- * Generate complete PR body.
+ * Generate complete PR body. The changes listed are the CHANGELOG.md entry
+ * of the release, each followed by a reference to its commit in the form
+ * the code host links.
  */
 export function generatePRBody(
   bump: VersionBump,
-  changelog: string,
+  format: DescriptionFormat,
   chosenVersion: string | null = null,
 ): string {
   const version = chosenVersion ?? bump.to;
   const options = generateOptions(bump, version);
   const optionsBlock = generateOptionsBlock(options, chosenVersion !== null);
+  const changelog = generateChangelog(bump, format.commitReference);
 
   return `## Release ${version}
 
-This PR was automatically created by pls.
+This PR was automatically created by pls. The changes below are the \`CHANGELOG.md\` entry of this pull request; the commit after each one holds its full message.
 
 ${untypedCommitsNote(bump)}${changelog}
 

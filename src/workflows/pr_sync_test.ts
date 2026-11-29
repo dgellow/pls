@@ -89,7 +89,7 @@ function releasePRFixture(): {
   const pr: PullRequest = {
     number: 7,
     title: 'chore: release v1.1.0',
-    body: generatePRBody(bump, '### Features\n\n- add export command'),
+    body: generatePRBody(bump, { commitReference: (rev) => rev }),
     branch: 'pls-release',
     url: 'https://github.com/test/repo/pull/7',
   };
@@ -102,6 +102,7 @@ function releasePRFixture(): {
   const comments: string[] = [];
 
   const host = {
+    prDescription: { commitReference: (rev: string) => rev },
     readFile: (path: string, ref?: string) =>
       Promise.resolve((ref === 'pls-release' ? branch : main).get(path) ?? null),
     getPR: () => Promise.resolve(pr),
