@@ -89,9 +89,18 @@ export async function expectReleased(w: World, version: string): Promise<void> {
   const expected = await releaseCommit(w, version);
   w.expect(expected, `no commit on main sets the version to ${version}`);
   if (has(w.tool, 'release-pr')) {
-    // The tag must be on the commit that was reviewed and merged as the release.
+    // The tag must be on the commit that was reviewed and merged as the release: the
+    // merge commit or the pull request's head, or, when a release pull request of several
+    // commits was rebased, the last of them.
     const info = await w.repo.git.commit(expected);
-    const acceptable = [expected, ...(info && info.parents.length > 1 ? [info.parents[1]] : [])];
+    const landedWith = (w.repo.commitPrIndex.get(expected)?.prs ?? [])
+      .map((n) => w.repo.prs.get(n)?.merge_commit_sha)
+      .filter((sha): sha is string => typeof sha === 'string');
+    const acceptable = [
+      expected,
+      ...(info && info.parents.length > 1 ? [info.parents[1]] : []),
+      ...landedWith,
+    ];
     w.expect(
       acceptable.includes(tag.commit),
       `tag ${tagName} points at ${tag.commit.slice(0, 7)}, but the release commit is ${
@@ -129,15 +138,20 @@ export async function releaseNotes(w: World, version: string): Promise<string> {
 }
 
 /**
- * Whether a line is a changelog heading that names `version` as a whole word.
+ * Whether a line is a changelog heading that names `version` as a whole word,
+ * or as a tag (`v` and the version). Link targets are not read: a compare link
+ * in a heading names the previous version too.
  * Compares text instead of building a regular expression from the version, so
  * no character of the version can be read as a pattern.
  */
 export function headingNames(line: string, version: string): boolean {
   if (!/^#{1,3} /.test(line)) return false;
+  const text = line.replace(/\]\([^)]*\)/g, ']');
   const isWord = (ch: string | undefined) => ch !== undefined && /\w/.test(ch);
-  for (let at = line.indexOf(version); at >= 0; at = line.indexOf(version, at + 1)) {
-    if (!isWord(line[at - 1]) && !isWord(line[at + version.length])) return true;
+  for (let at = text.indexOf(version); at >= 0; at = text.indexOf(version, at + 1)) {
+    const before = text[at - 1];
+    const tag = before === 'v' && !isWord(text[at - 2]);
+    if ((tag || !isWord(before)) && !isWord(text[at + version.length])) return true;
   }
   return false;
 }
