@@ -11,6 +11,8 @@
  * - Each run gets its own GITHUB_TOKEN with the workflow's permissions, and
  *   the token stops working when the run ends.
  * - The default checkout is shallow (depth 1, no tags).
+ * - A run for a merged pull request checks out the merge commit on the base
+ *   branch; other pull request runs check out a test merge of head into base.
  * - The runner has no git identity configured.
  * - `[skip ci]` in the head commit message suppresses push runs.
  */
@@ -324,10 +326,17 @@ export class Runner {
 
     const e = run.trigger;
     const pr = e.payload.pull_request as
-      | { number: number; head: { ref: string }; base: { ref: string } }
+      | {
+        number: number;
+        head: { ref: string };
+        base: { ref: string };
+        merged?: boolean;
+        merge_commit_sha?: string | null;
+      }
       | undefined;
     let sha = run.sha;
-    if (pr) sha = await this.ensureMergeRef(pr.number) ?? run.sha;
+    if (pr?.merged && pr.merge_commit_sha) sha = pr.merge_commit_sha;
+    else if (pr) sha = await this.ensureMergeRef(pr.number) ?? run.sha;
     if (run.ref.startsWith('refs/tags/')) {
       sha = await this.repo.git.commitSha(run.ref) ?? sha;
     }

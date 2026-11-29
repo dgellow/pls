@@ -394,3 +394,32 @@ Deno.test('sim: answers for github.com and api.github.com through its HTTPS prox
     await f.close();
   }
 });
+
+Deno.test('sim: a run for a merged pull request checks out the merge commit', async () => {
+  const f = await fixture();
+  try {
+    const runner = new Runner(f.sim, f.repo);
+    runner.workflows = [{
+      name: 'on merge',
+      on: [{ event: 'pull_request', types: ['closed'], branches: ['main'] }],
+      steps: [{
+        id: 'head',
+        name: 'head',
+        run: 'echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"\n' +
+          'echo "env=$GITHUB_SHA" >> "$GITHUB_OUTPUT"',
+      }],
+    }];
+    const number = await openPR(f, 'feature');
+    const merged = await f.api('PUT', `/repos/acme/widget/pulls/${number}/merge`, {
+      merge_method: 'squash',
+    });
+    assertEquals(merged.status, 200);
+    await runner.drain();
+    const run = runner.runs.find((r) => r.workflow === 'on merge')!;
+    assertEquals(run.conclusion, 'success');
+    assertEquals(run.outputs.head.sha, merged.json.sha);
+    assertEquals(run.outputs.head.env, merged.json.sha);
+  } finally {
+    await f.close();
+  }
+});
