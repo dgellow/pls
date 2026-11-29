@@ -112,6 +112,16 @@ export interface SimEvent {
   at: string;
 }
 
+/**
+ * A branch name given to the pull request API, which also accepts the full ref
+ * (`refs/heads/release`). knope sends the full ref to create, find and update its
+ * release pull request; its recipe has worked that way on github.com since the
+ * CreatePullRequest step was added, so GitHub is taken to resolve both forms.
+ */
+export function branchName(name: string): string {
+  return name.startsWith('refs/heads/') ? name.slice('refs/heads/'.length) : name;
+}
+
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -598,15 +608,16 @@ exec "${Deno.execPath()}" run --allow-read --allow-env "${
         'GitHub Actions is not permitted to create or approve pull requests.',
       );
     }
-    const headRef = input.head.includes(':') ? input.head.split(':')[1] : input.head;
+    const headRef = branchName(input.head.includes(':') ? input.head.split(':')[1] : input.head);
+    const baseRef = branchName(input.base);
     const headSha = await repo.git.commitSha(`refs/heads/${headRef}`);
-    const baseSha = await repo.git.commitSha(`refs/heads/${input.base}`);
+    const baseSha = await repo.git.commitSha(`refs/heads/${baseRef}`);
     const invalid = (field: string) =>
       new ApiError(422, 'Validation Failed', [{ resource: 'PullRequest', field, code: 'invalid' }]);
     if (!baseSha) throw invalid('base');
     if (!headSha) throw invalid('head');
     for (const pr of repo.prs.values()) {
-      if (pr.state === 'open' && pr.head.ref === headRef && pr.base.ref === input.base) {
+      if (pr.state === 'open' && pr.head.ref === headRef && pr.base.ref === baseRef) {
         throw new ApiError(422, 'Validation Failed', [{
           resource: 'PullRequest',
           code: 'custom',
@@ -618,7 +629,7 @@ exec "${Deno.execPath()}" run --allow-read --allow-env "${
       throw new ApiError(422, 'Validation Failed', [{
         resource: 'PullRequest',
         code: 'custom',
-        message: `No commits between ${input.base} and ${headRef}`,
+        message: `No commits between ${baseRef} and ${headRef}`,
       }]);
     }
     const now = new Date().toISOString();
@@ -633,7 +644,7 @@ exec "${Deno.execPath()}" run --allow-read --allow-env "${
       merged_by: null,
       merge_commit_sha: null,
       head: { ref: headRef, sha: headSha },
-      base: { ref: input.base, sha: baseSha },
+      base: { ref: baseRef, sha: baseSha },
       user: cause.actor,
       labels: [],
       created_at: now,
