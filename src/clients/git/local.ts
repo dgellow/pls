@@ -259,8 +259,9 @@ export class LocalGit implements LocalRepo, BranchSyncable, RemoteDetectable {
   }
 
   async createTag(name: string, message: string): Promise<void> {
-    // Create annotated tag with message
-    await this.exec(['tag', '-a', name, '-m', message]);
+    // verbatim: by default git drops the lines of a tag message that start
+    // with "#", which are the headings of the changelog in it.
+    await this.exec(['tag', '-a', name, '--cleanup=verbatim', '-m', message]);
   }
 
   async push(ref: string): Promise<void> {

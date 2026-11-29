@@ -8,7 +8,7 @@ import type { LocalRepo } from '../domain/vcs.ts';
 import type { VersionBump } from '../domain/types.ts';
 import { calculateBump, calculateTransition } from '../domain/bump.ts';
 import { filterReleasableCommits } from '../domain/commits.ts';
-import { generateChangelog, generateReleaseNotes } from '../domain/changelog.ts';
+import { generateCommitList, generateReleaseNotes } from '../domain/changelog.ts';
 import { buildReleaseFiles, parseVersionsManifest, requireVersionFile } from '../domain/files.ts';
 import { readUpdatableManifests } from '../domain/manifest.ts';
 import { generateReleaseTagMessage } from '../domain/release-metadata.ts';
@@ -126,7 +126,6 @@ export async function localReleaseWorkflow(
 
   // 5. Build release files
   const changelogEntry = generateReleaseNotes(bump); // For CHANGELOG.md (with version header)
-  const changelog = generateChangelog(bump); // For tag message (body only)
 
   const manifests = await readUpdatableManifests((p) => repo.readFile(p));
   const existingChangelog = await repo.readFile('CHANGELOG.md');
@@ -169,9 +168,11 @@ export async function localReleaseWorkflow(
 
   // 8. Create tag
   const newTag = `v${bump.to}`;
+  // Plain text, as `pls release` writes it: the changelog of the release PR
+  // is HTML for GitHub, which a tag message shows as it is.
   const tagMessage = generateReleaseTagMessage(
     { version: bump.to, from: bump.from, type: bump.type },
-    `## Changes\n${changelog}`,
+    `## Changes\n${generateCommitList(bump.commits)}`,
   );
   await repo.createTag(newTag, tagMessage);
 
