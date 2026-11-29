@@ -35,6 +35,11 @@ export interface Commit {
   scope: string | null;
   description: string;
   breaking: boolean;
+  /**
+   * The descriptions of the commit's BREAKING CHANGE footers, in order. Empty
+   * when it has none, also when it is breaking through "!" alone.
+   */
+  breakingNotes: string[];
   body: string | null;
   merge: boolean;
 }

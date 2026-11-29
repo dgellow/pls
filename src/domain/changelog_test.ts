@@ -27,6 +27,7 @@ const makeCommit = (
   scope,
   description,
   breaking,
+  breakingNotes: [],
   body,
   merge: false,
 });
@@ -195,6 +196,33 @@ Deno.test('generateChangelog', async (t) => {
     assertEquals(generateChangelog(bump).includes('<r'), false);
   });
 
+  await t.step('puts the BREAKING CHANGE description under a breaking entry', () => {
+    const bump: VersionBump = {
+      from: '1.0.0',
+      to: '2.0.0',
+      type: 'major',
+      commits: [
+        {
+          ...makeCommit('fix', 'refuse a taken tag', null, true),
+          rev: 'r1',
+          breakingNotes: ['`pls release` fails when the tag exists.\n- Delete the tag.'],
+        },
+      ],
+    };
+    assertEquals(
+      generateReleaseNotes(bump),
+      '## 2.0.0\n\n### ⚠️ Breaking Changes\n\n- refuse a taken tag\n\n' +
+        '  `pls release` fails when the tag exists.\\\n  \\- Delete the tag.',
+    );
+    // The release PR shows the same entry, with the commit reference.
+    assertEquals(
+      generateChangelog(bump, (rev) => rev).startsWith(
+        '### ⚠️ Breaking Changes\n\n- refuse a taken tag (r1)\n\n  `pls release` fails',
+      ),
+      true,
+    );
+  });
+
   await t.step('leaves commit bodies out: the commit holds them', () => {
     const bump: VersionBump = {
       from: '1.0.0',
@@ -219,24 +247,33 @@ Deno.test('generateChangelog', async (t) => {
   });
 });
 
+/**
+ * deno fmt leaves `content` unchanged, with each of its prose wrap modes and
+ * at each line width from its default (80) up.
+ */
 async function assertDenoFmtCompatible(content: string, label: string) {
-  const tmpFile = await Deno.makeTempFile({ suffix: '.md' });
-  try {
-    await Deno.writeTextFile(tmpFile, content);
-    const check = new Deno.Command('deno', {
-      args: ['fmt', '--check', tmpFile],
-      stdout: 'piped',
-      stderr: 'piped',
-    });
-    const output = await check.output();
-    if (output.code !== 0) {
-      const fmt = new Deno.Command('deno', { args: ['fmt', tmpFile] });
-      await fmt.output();
-      const formatted = await Deno.readTextFile(tmpFile);
-      assertEquals(content, formatted, `${label}: not deno fmt compatible`);
+  for (const proseWrap of ['always', 'never', 'preserve']) {
+    for (const lineWidth of [80, 100, 120]) {
+      const dir = await Deno.makeTempDir();
+      try {
+        await Deno.writeTextFile(
+          `${dir}/deno.json`,
+          JSON.stringify({ fmt: { proseWrap, lineWidth } }),
+        );
+        await Deno.writeTextFile(`${dir}/CHANGELOG.md`, content);
+        await new Deno.Command(Deno.execPath(), {
+          args: ['fmt', '--quiet', '--config', `${dir}/deno.json`, `${dir}/CHANGELOG.md`],
+        }).output();
+        const formatted = await Deno.readTextFile(`${dir}/CHANGELOG.md`);
+        assertEquals(
+          formatted,
+          content,
+          `${label}: changed by deno fmt (${proseWrap}, ${lineWidth})`,
+        );
+      } finally {
+        await Deno.remove(dir, { recursive: true });
+      }
     }
-  } finally {
-    await Deno.remove(tmpFile);
   }
 }
 
@@ -294,6 +331,42 @@ Deno.test('changelog output is deno fmt compatible', async (t) => {
     const notes = generateReleaseNotes(bump);
     const changelog = prependChangelog(null, notes);
     await assertDenoFmtCompatible(changelog, 'breaking change with body');
+  });
+
+  await t.step('breaking changes with BREAKING CHANGE descriptions', async () => {
+    const note = (text: string) => ({
+      ...makeCommit('fix', `refuse ${text.slice(0, 10)}`, null, true),
+      breakingNotes: [text],
+    });
+    const bump: VersionBump = {
+      from: '1.0.0',
+      to: '2.0.0',
+      type: 'major',
+      commits: [
+        note("`pls prep` prepares the release for the base branch's\ncurrent commit on GitHub."),
+        note(`a long description ${'with many words '.repeat(15)}and a link https://example.com/x`),
+        makeCommit('feat', 'add export'),
+      ],
+    };
+    const changelog = prependChangelog(null, generateReleaseNotes(bump));
+    await assertDenoFmtCompatible(changelog, 'breaking change descriptions');
+  });
+
+  await t.step('a subject longer than the line width', async () => {
+    const bump: VersionBump = {
+      from: '1.0.0',
+      to: '1.0.1',
+      type: 'patch',
+      commits: [
+        makeCommit(
+          'fix',
+          'start git with scoped Deno permissions; never read a failed start as "nothing found"',
+        ),
+        makeCommit('fix', 'a short one'),
+      ],
+    };
+    const changelog = prependChangelog(null, generateReleaseNotes(bump));
+    await assertDenoFmtCompatible(changelog, 'long subject');
   });
 
   await t.step('multiple sections', async () => {

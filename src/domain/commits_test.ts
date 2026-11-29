@@ -6,6 +6,7 @@ import { assertEquals } from '@std/assert';
 import {
   filterReleasableCommits,
   groupByType,
+  parseBreakingNotes,
   parseCommitMessage,
   untypedCommits,
 } from './commits.ts';
@@ -203,6 +204,7 @@ Deno.test('filterReleasableCommits', async (t) => {
     scope: null,
     description,
     breaking: false,
+    breakingNotes: [],
     body: null,
     merge,
   });
@@ -246,6 +248,41 @@ Deno.test('filterReleasableCommits', async (t) => {
   });
 });
 
+Deno.test('parseBreakingNotes', async (t) => {
+  await t.step('reads the description and its continuation lines', () => {
+    assertEquals(
+      parseBreakingNotes(
+        'Why.\n\nBREAKING CHANGE: `pls prep` prepares the release\nfor the remote commit.\n\n' +
+          'Fixes SAM-54\n\nCo-Authored-By: A <a@example.com>',
+      ),
+      ['`pls prep` prepares the release\nfor the remote commit.'],
+    );
+  });
+
+  await t.step('ends a description at the next trailer line', () => {
+    assertEquals(
+      parseBreakingNotes('BREAKING-CHANGE: flags are errors\nCo-authored-by: B <b@example.com>'),
+      ['flags are errors'],
+    );
+  });
+
+  await t.step('reads every footer, and no words in prose', () => {
+    assertEquals(
+      parseBreakingNotes(
+        'This is not a BREAKING CHANGE: of any kind.\n\nBREAKING CHANGE: one\nBREAKING CHANGE: two',
+      ),
+      ['one', 'two'],
+    );
+  });
+
+  await t.step('is part of a parsed commit, which it makes breaking', () => {
+    const commit = parseCommitMessage('a', 'fix: x\n\nBREAKING CHANGE: the v1 API is gone');
+    assertEquals(commit?.breaking, true);
+    assertEquals(commit?.breakingNotes, ['the v1 API is gone']);
+    assertEquals(parseCommitMessage('a', 'fix!: x')?.breakingNotes, []);
+  });
+});
+
 Deno.test('untypedCommits returns the commits without a type', () => {
   const commits = ['feat: a', 'Update the readme', 'core: b', 'fix: c'].map((m, i) =>
     parseCommitMessage(`r${i}`, m)!
@@ -263,6 +300,7 @@ Deno.test('groupByType', async (t) => {
     scope: null,
     description: 'message',
     breaking: false,
+    breakingNotes: [],
     body: null,
     merge: false,
   });
