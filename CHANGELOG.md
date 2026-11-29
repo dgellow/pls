@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.10.0
+
+### Features
+
+- ship the binaries as Node 26 single executable applications (#87)
+
+### Bug Fixes
+
+- give workspace members the release version (lockstep) (#85)
+
 ## 0.9.0
 
 ### Features
