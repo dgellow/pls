@@ -12,6 +12,35 @@ import { handleRest } from './rest.ts';
 import { handleGraphql } from './graphql.ts';
 import { handleSmartHttp, isSmartHttpPath } from './smart_http.ts';
 import { Network } from './net.ts';
+import { makeTlsIdentity } from './tls.ts';
+
+/** Hosts the simulator also answers for over HTTPS, through its proxy (net.ts). */
+export const GITHUB_HOSTS = ['github.com', 'api.github.com'];
+
+/**
+ * Where a process finds GitHub, and the environment it needs to get there.
+ *
+ * - `simulator`: at the simulator's own address. GITHUB_API_URL and the other
+ *   variables Actions sets point there.
+ * - `github.com`: at https://github.com and https://api.github.com, for tools
+ *   that hard-code those hosts or derive the API host from a github.com remote.
+ *   HTTPS_PROXY sends their requests to the simulator, and the simulator's
+ *   certificate authority is trusted for them.
+ */
+export type HostMode = 'simulator' | 'github.com';
+
+export interface Endpoints {
+  /** GITHUB_SERVER_URL */
+  server: string;
+  /** GITHUB_API_URL */
+  api: string;
+  /** GITHUB_GRAPHQL_URL */
+  graphql: string;
+  /** Remote URL of a repository, as actions/checkout sets it. */
+  remote(owner: string, repo: string): string;
+  /** Environment a process needs to reach the URLs above. */
+  env: Record<string, string>;
+}
 
 export interface CallRecord {
   seq: number;
@@ -77,7 +106,10 @@ export interface RequestContext {
   path: string;
   token: Token | null;
   cause: Cause;
+  /** Base of API URLs in responses: the simulator, or https://api.github.com when asked there. */
   baseUrl: string;
+  /** Base of web URLs (html_url and the like): the simulator, or https://github.com. */
+  webUrl: string;
   /** Set by handlers so the call log can group by route. */
   route: string;
   unimplemented: boolean;
@@ -94,6 +126,8 @@ export class GitHubSim {
   private seq = 0;
   private hung: Array<() => void> = [];
   port = 0;
+  /** File holding the certificate authority of the simulator's github.com certificate. */
+  caFile = '';
   /** Remaining requests per token value. Absent means unlimited. */
   rateRemaining = new Map<string, number>();
   /** When set, every workflow run's GITHUB_TOKEN gets this many API requests. */
@@ -106,15 +140,67 @@ export class GitHubSim {
   static async start(): Promise<GitHubSim> {
     const root = await Deno.makeTempDir({ prefix: 'pls-sim-github-' });
     const sim = new GitHubSim(root);
+    const tls = await makeTlsIdentity(GITHUB_HOSTS);
+    sim.caFile = `${root}/ca.pem`;
+    await Deno.writeTextFile(sim.caFile, tls.caPem);
     sim.server = Deno.serve(
       { port: 0, hostname: '127.0.0.1', onListen: () => {} },
       (req, info) => sim.handle(req, (info.remoteAddr as Deno.NetAddr).port),
     );
-    sim.net = new Network((sim.server.addr as Deno.NetAddr).port);
+    sim.net = new Network((sim.server.addr as Deno.NetAddr).port, {
+      hosts: GITHUB_HOSTS,
+      cert: tls.certPem,
+      key: tls.keyPem,
+    });
+    sim.net.onRefusedConnect = (target) => sim.recordRefusedConnect(target);
     sim.net.start();
     sim.port = sim.net.port;
     sim.model.baseUrl = sim.url;
     return sim;
+  }
+
+  endpoints(mode: HostMode): Endpoints {
+    if (mode === 'simulator') {
+      return {
+        server: this.url,
+        api: this.url,
+        graphql: `${this.url}/graphql`,
+        remote: (owner, repo) => this.gitUrl(owner, repo),
+        env: {},
+      };
+    }
+    return {
+      server: 'https://github.com',
+      api: 'https://api.github.com',
+      graphql: 'https://api.github.com/graphql',
+      remote: (owner, repo) => `https://github.com/${owner}/${repo}`,
+      env: {
+        HTTPS_PROXY: this.url,
+        https_proxy: this.url,
+        // Go, rustls-native-certs and OpenSSL's default paths; git; the curl program.
+        SSL_CERT_FILE: this.caFile,
+        GIT_SSL_CAINFO: this.caFile,
+        CURL_CA_BUNDLE: this.caFile,
+      },
+    };
+  }
+
+  /** A process asked the proxy for a host the simulator is not: reported as a gap. */
+  private recordRefusedConnect(target: string): void {
+    this.calls.push({
+      seq: ++this.seq,
+      at: Date.now(),
+      method: 'CONNECT',
+      path: target,
+      route: `CONNECT ${target} (not simulated)`,
+      kind: 'rest',
+      tokenKind: 'none',
+      runId: null,
+      status: 403,
+      ms: 0,
+      fault: null,
+      unimplemented: true,
+    });
   }
 
   /** Base URL for both the API and git remotes. */
@@ -313,6 +399,8 @@ export class GitHubSim {
       }
     }
 
+    // A request that came through the proxy for github.com gets github.com's URLs back.
+    const viaGitHubHost = GITHUB_HOSTS.includes(req.headers.get('host') ?? '');
     const ctx: RequestContext = {
       model: this.model,
       req,
@@ -321,7 +409,8 @@ export class GitHubSim {
       path,
       token,
       cause: { actor: token?.actor ?? this.model.user('anonymous'), token },
-      baseUrl: this.url,
+      baseUrl: viaGitHubHost ? 'https://api.github.com' : this.url,
+      webUrl: viaGitHubHost ? 'https://github.com' : this.url,
       route: path,
       unimplemented: false,
     };

@@ -10,6 +10,7 @@
 
 import type { Workflow } from '../actions/runner.ts';
 import type { PullRequest } from '../github/model.ts';
+import type { HostMode } from '../github/server.ts';
 import type { Files, World } from '../scenario/world.ts';
 
 export type ChangeKind = 'feature' | 'fix' | 'breaking' | 'chore' | 'docs';
@@ -58,6 +59,13 @@ export type Capability =
 
 export interface Tool {
   name: string;
+  /**
+   * How the tool finds GitHub. `simulator` (the default): from GITHUB_API_URL
+   * and the other variables Actions sets. `github.com`: the tool hard-codes
+   * github.com and api.github.com, or derives them from the remote, and the
+   * simulator answers for those hosts (see `HostMode`).
+   */
+  host?: HostMode;
   /** Version string of the tool under test. */
   version(): Promise<string>;
   /** One-time installation into the simulator cache. */

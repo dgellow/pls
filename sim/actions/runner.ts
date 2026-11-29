@@ -15,7 +15,7 @@
  * - `[skip ci]` in the head commit message suppresses push runs.
  */
 
-import type { CallRecord, GitHubSim } from '../github/server.ts';
+import type { CallRecord, Endpoints, GitHubSim } from '../github/server.ts';
 import type { Permission, Repo, SimEvent, Token } from '../github/model.ts';
 import { runShell, type ShellResult } from './shell.ts';
 
@@ -43,8 +43,13 @@ export interface Workflow {
   on: Trigger[];
   if?: (event: SimEvent) => boolean;
   permissions?: Record<string, Permission>;
-  /** false skips checkout. token names a secret to check out with instead of GITHUB_TOKEN. */
-  checkout?: { fetchDepth?: number; fetchTags?: boolean; token?: string } | false;
+  /**
+   * false skips checkout. token names a secret to check out with instead of GITHUB_TOKEN.
+   * persistCredentials: false removes the token from the git config after the fetch.
+   */
+  checkout?:
+    | { fetchDepth?: number; fetchTags?: boolean; token?: string; persistCredentials?: boolean }
+    | false;
   steps: Step[];
 }
 
@@ -106,8 +111,11 @@ export class Runner {
   /** Extra environment for every step (tool locations, caches). */
   baseEnv: Record<string, string> = {};
   defaultStepTimeoutMs = 120_000;
+  /** Where steps find GitHub: GITHUB_API_URL and the others, and the checkout's remote. */
+  endpoints: Endpoints;
 
   constructor(private sim: GitHubSim, private repo: Repo) {
+    this.endpoints = sim.endpoints('simulator');
     sim.model.on((e) => {
       if (e.repo === repo.full) this.onEvent(e);
     });
@@ -345,14 +353,15 @@ export class Runner {
       GITHUB_WORKSPACE: workspace,
       GITHUB_OUTPUT: outputFile,
       GITHUB_STEP_SUMMARY: `${temp}/step_summary`,
-      GITHUB_API_URL: this.sim.url,
-      GITHUB_SERVER_URL: this.sim.url,
-      GITHUB_GRAPHQL_URL: `${this.sim.url}/graphql`,
+      GITHUB_API_URL: this.endpoints.api,
+      GITHUB_SERVER_URL: this.endpoints.server,
+      GITHUB_GRAPHQL_URL: this.endpoints.graphql,
       GITHUB_RUN_ID: run.id,
       GITHUB_ACTOR: e.cause.actor.login,
       RUNNER_TEMP: temp,
       npm_config_registry: this.sim.npmRegistryUrl,
       ...(pr ? { GITHUB_HEAD_REF: pr.head.ref, GITHUB_BASE_REF: pr.base.ref } : {}),
+      ...this.endpoints.env,
       ...this.baseEnv,
     };
     await Deno.writeTextFile(outputFile, '');
@@ -368,12 +377,13 @@ export class Runner {
       const opts = workflow.checkout ?? {};
       const depth = opts.fetchDepth ?? 1;
       const checkoutToken = opts.token ? (this.secrets.get(opts.token) ?? '') : token.value;
-      const url = this.sim.gitUrl(this.repo.owner, this.repo.name);
+      const url = this.endpoints.remote(this.repo.owner, this.repo.name);
       const auth = btoa(`x-access-token:${checkoutToken}`);
+      const header = `http.${this.endpoints.server}/.extraheader`;
       const lines = [
         'git init -q .',
         `git remote add origin ${url}`,
-        `git config --local http.${this.sim.url}/.extraheader "AUTHORIZATION: basic ${auth}"`,
+        `git config --local ${header} "AUTHORIZATION: basic ${auth}"`,
       ];
       const tags = opts.fetchTags || depth === 0 ? `'+refs/tags/*:refs/tags/*'` : '';
       if (run.ref.startsWith('refs/heads/')) {
@@ -401,6 +411,7 @@ export class Runner {
         }
         lines.push(`git checkout -q --force ${local}`);
       }
+      if (opts.persistCredentials === false) lines.push(`git config --local --unset-all ${header}`);
       steps.push({ name: 'actions/checkout', run: lines.join('\n') });
     }
     steps.push(...workflow.steps);

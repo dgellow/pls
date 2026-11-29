@@ -51,6 +51,17 @@ operate on the same real bare repositories, so SHAs, trees, tags and merge resul
 response, response lost after the write was applied, host down, host that never answers, latency.
 HTTP-level faults (status codes, rate limits) are injected in the server.
 
+The same port is an HTTPS proxy for `github.com` and `api.github.com`, for tools that do not take a
+base URL (knope hard-codes `api.github.com`; tagpr derives the API host from the remote). Such a
+tool runs as `github.com` (`host: 'github.com'` in its adapter): `HTTPS_PROXY` points at the
+simulator, the checkout's remote is `https://github.com/acme/widget`, and `GITHUB_SERVER_URL`,
+`GITHUB_API_URL` and `GITHUB_GRAPHQL_URL` have github.com's values. The proxy answers
+`CONNECT github.com:443` and `CONNECT api.github.com:443` with a TLS server whose certificate is
+signed by an authority made for each run (`sim/github/tls.ts`); `SSL_CERT_FILE`, `GIT_SSL_CAINFO`
+and `CURL_CA_BUNDLE` name that authority. Requests that arrive this way get github.com's URLs in
+their responses. A `CONNECT` to any other host is refused and reported as `gap`. The transport
+faults above apply to these connections too.
+
 **GitHub Actions** (`sim/actions/runner.ts`). Workflows run as subprocesses in a fresh workspace:
 
 - Events caused by `GITHUB_TOKEN` start no workflows; pull requests it opens wait for approval.
@@ -72,7 +83,8 @@ real git, open pull requests, and use the web UI (merge, edit a description).
   told the npm registry is at the simulator (`npm_config_registry`), so a tool that asks the
   registry or tries to publish gets a 404 and the scenario is reported as `gap`; nothing is sent to
   registry.npmjs.org.
-- A network sandbox. Apart from the npm registry setting, tool processes run with the machine's
+- A network sandbox. Apart from the npm registry setting, and the HTTPS proxy for tools that run as
+  `github.com` (which refuses every other HTTPS host), tool processes run with the machine's
   network. No tool under test contacted another host in the recorded runs (every scenario log was
   searched), but nothing prevents a tool from doing so.
 - Anything a tool needs that is not implemented answers 404 and is reported as `gap`, not as tool

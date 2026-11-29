@@ -8,7 +8,7 @@
  * ever runs inside simulated Actions workflows or in a developer's clone.
  */
 
-import { GitHubSim } from '../github/server.ts';
+import { type Endpoints, GitHubSim } from '../github/server.ts';
 import type { CommitInfo } from '../github/git.ts';
 import type {
   Cause,
@@ -53,6 +53,8 @@ export class World {
   contributorPat!: Token;
   /** Maintainer's local clone. */
   dev = '';
+  /** Where the tool finds GitHub, in CI and in the maintainer's shell. */
+  endpoints!: Endpoints;
   private home = '';
   private branchCounter = 0;
   notes: string[] = [];
@@ -78,6 +80,7 @@ export class World {
     const w = this;
     const { tool, options } = this;
     w.model = w.sim.model;
+    w.endpoints = w.sim.endpoints(tool.host ?? 'simulator');
     w.repo = await w.model.createRepo('acme', options.repoName ?? 'widget');
     w.maintainer = w.model.user('maintainer');
     w.contributor = w.model.user('contributor');
@@ -93,6 +96,7 @@ export class World {
     await w.sh(`git init -q . && git remote add origin ${w.authUrl(w.pat)}`);
 
     w.runner = new Runner(w.sim, w.repo);
+    w.runner.endpoints = w.endpoints;
     w.runner.secrets.set('PAT', w.pat.value);
     w.runner.baseEnv = tool.env ? await tool.env(w) : {};
 
@@ -142,8 +146,9 @@ export class World {
         no_proxy: '127.0.0.1,localhost',
         GIT_TERMINAL_PROMPT: '0',
         GIT_CONFIG_NOSYSTEM: '1',
-        GITHUB_API_URL: this.sim.url,
+        GITHUB_API_URL: this.endpoints.api,
         npm_config_registry: this.sim.npmRegistryUrl,
+        ...this.endpoints.env,
         ...this.runner?.baseEnv,
         ...opts.env,
       },

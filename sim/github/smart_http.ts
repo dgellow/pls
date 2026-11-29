@@ -11,10 +11,13 @@
 import { ApiError } from './model.ts';
 import type { RequestContext } from './server.ts';
 
-const SMART_PATH = /^\/([^/]+)\/([^/]+)\.git\/(info\/refs|git-upload-pack|git-receive-pack)$/;
+// GitHub serves a repository at /owner/repo.git and at /owner/repo; actions/checkout uses the
+// latter.
+const SMART_PATH = /^\/([^/]+)\/([^/]+?)(?:\.git)?\/(info\/refs|git-upload-pack|git-receive-pack)$/;
 
 export function isSmartHttpPath(path: string): boolean {
-  return /^\/[^/]+\/[^/]+\.git\//.test(path);
+  return /^\/[^/]+\/[^/]+\.git\//.test(path) ||
+    /^\/(?!repos\/)[^/]+\/[^/]+\/(info\/refs|git-upload-pack|git-receive-pack)$/.test(path);
 }
 
 function indexOfDoubleNewline(bytes: Uint8Array): { headerEnd: number; bodyStart: number } | null {
@@ -63,7 +66,7 @@ export async function handleSmartHttp(ctx: RequestContext): Promise<Response> {
     GIT_HTTP_EXPORT_ALL: '1',
     GIT_CONFIG_NOSYSTEM: '1',
     REQUEST_METHOD: ctx.method,
-    PATH_INFO: ctx.path,
+    PATH_INFO: `/${owner}/${name}.git/${endpoint}`,
     QUERY_STRING: ctx.url.search.replace(/^\?/, ''),
     CONTENT_TYPE: ctx.req.headers.get('content-type') ?? '',
     CONTENT_LENGTH: String(body.length),
