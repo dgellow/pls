@@ -15,7 +15,11 @@ import {
   parseVersionsManifest,
   requireVersionFile,
 } from '../domain/files.ts';
-import { detectManifest, readUpdatableManifests } from '../domain/manifest.ts';
+import {
+  detectManifest,
+  readUpdatableManifests,
+  workspaceManifestPaths,
+} from '../domain/manifest.ts';
 import { generateBootstrapPRBody, generatePRBody, getUserOverride } from '../domain/pr-body.ts';
 import { PlsError } from '../lib/error.ts';
 import { findForeignCommits, reportDiscardedCommits } from './release-branch.ts';
@@ -23,6 +27,8 @@ import { findForeignCommits, reportDiscardedCommits } from './release-branch.ts'
 export interface PrepResult {
   pr: PullRequest | null;
   bump: VersionBump | null;
+  /** Manifests of workspace members that get the version (lockstep). Empty outside a workspace. */
+  workspaceManifests: string[];
   dryRun: boolean;
   bootstrap?: boolean;
   bootstrapVersion?: string;
@@ -110,13 +116,13 @@ async function prepareOnce(
   const commits = filterReleasableCommits(allCommits);
 
   if (commits.length === 0) {
-    return { pr: null, bump: null, dryRun };
+    return { pr: null, bump: null, workspaceManifests: [], dryRun };
   }
 
   // 4. Calculate version bump
   const bump = calculateBump(currentVersion, commits);
   if (!bump) {
-    return { pr: null, bump: null, dryRun };
+    return { pr: null, bump: null, workspaceManifests: [], dryRun };
   }
 
   // 5. Check for existing PR and preserve a version a person chose there.
@@ -149,7 +155,10 @@ async function prepareOnce(
   };
   const changelogEntry = generateReleaseNotes(effectiveBump); // For CHANGELOG.md (with version header)
 
-  const manifests = await readUpdatableManifests((p) => host.readFile(p, baseRev));
+  const manifests = await readUpdatableManifests(
+    (p) => host.readFile(p, baseRev),
+    (p) => host.listDirectories(p, baseRev),
+  );
   const existingChangelog = await host.readFile('CHANGELOG.md', baseRev);
 
   // Get version file if configured
@@ -184,6 +193,7 @@ async function prepareOnce(
         url: '',
       },
       bump: effectiveBump,
+      workspaceManifests: workspaceManifestPaths(manifests),
       dryRun: true,
     };
   }
@@ -231,7 +241,12 @@ async function prepareOnce(
     });
   }
 
-  return { pr, bump: effectiveBump, dryRun: false };
+  return {
+    pr,
+    bump: effectiveBump,
+    workspaceManifests: workspaceManifestPaths(manifests),
+    dryRun: false,
+  };
 }
 
 /**
@@ -318,6 +333,7 @@ async function bootstrapWorkflow(
         url: '',
       },
       bump: null,
+      workspaceManifests: [],
       dryRun: true,
       bootstrap: true,
       bootstrapVersion: version,
@@ -352,6 +368,7 @@ async function bootstrapWorkflow(
   return {
     pr,
     bump: null,
+    workspaceManifests: [],
     dryRun: false,
     bootstrap: true,
     bootstrapVersion: version,

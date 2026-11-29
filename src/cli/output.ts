@@ -86,6 +86,15 @@ export function commits(count: number): void {
 }
 
 /**
+ * Print the manifests of workspace members that get the release version.
+ * Prints nothing outside a workspace.
+ */
+export function workspaceManifests(paths: string[]): void {
+  if (paths.length === 0) return;
+  info('Workspace members', paths.join(', '));
+}
+
+/**
  * Warn about commits without a Conventional Commits type, which count as
  * patch changes, and list them. Prints nothing when there are none.
  */

@@ -29,20 +29,44 @@ Deno.test('updateVersionsManifest', async (t) => {
     assertEquals(parsed['.'].version, '2.0.0');
   });
 
-  await t.step('preserves other entries', () => {
+  await t.step('gives the entries of workspace members the release version', () => {
+    // As versions.json files written by earlier versions of pls hold them:
+    // stuck at an old version, some as a bare string.
     const content = JSON.stringify(
       {
         '.': { version: '1.0.0' },
-        'packages/core': { version: '1.0.0' },
+        'packages/core': { version: '0.1.0' },
+        'packages/cli': '0.1.0',
       },
       null,
       2,
     );
     const result = updateVersionsManifest(content, '2.0.0');
-    const parsed = JSON.parse(result);
 
-    assertEquals(parsed['.'].version, '2.0.0');
-    assertEquals(parsed['packages/core'].version, '1.0.0');
+    assertEquals(JSON.parse(result), {
+      '.': { version: '2.0.0' },
+      'packages/core': { version: '2.0.0' },
+      'packages/cli': { version: '2.0.0' },
+    });
+  });
+
+  await t.step('keeps the other fields of member entries', () => {
+    const content = JSON.stringify({
+      '.': { version: '1.0.0', versionFile: 'src/version.ts' },
+      'packages/core': { version: '0.1.0', versionFile: 'packages/core/version.ts' },
+    });
+    const result = updateVersionsManifest(content, '1.1.0');
+
+    assertEquals(JSON.parse(result), {
+      '.': { version: '1.1.0', versionFile: 'src/version.ts' },
+      'packages/core': { version: '1.1.0', versionFile: 'packages/core/version.ts' },
+    });
+  });
+
+  await t.step('adds no entry for workspace members: "." is the version', () => {
+    const result = updateVersionsManifest('{ ".": { "version": "1.0.0" } }', '1.1.0');
+
+    assertEquals(Object.keys(JSON.parse(result)), ['.']);
   });
 
   await t.step('preserves versionFile', () => {
@@ -371,6 +395,58 @@ Deno.test('buildReleaseFiles', async (t) => {
     const changelog = files.get('CHANGELOG.md')!;
     assertEquals(changelog.includes('## 1.1.0'), true);
     assertEquals(changelog.includes('## 1.0.0'), true);
+  });
+
+  await t.step('gives workspace member manifests the version, in place', () => {
+    const member = '{\n  // the core\n  "name": "@acme/core",\n  "version": "0.1.0",\n}\n';
+    const result = buildReleaseFiles({
+      version: '1.1.0',
+      from: '1.0.0',
+      type: 'minor',
+      manifests: [
+        { path: 'deno.json', content: '{ "version": "1.0.0", "workspace": ["packages/core"] }' },
+        { path: 'packages/core/deno.json', content: member, member: 'packages/core' },
+        {
+          path: 'packages/web/package.json',
+          content: '{"version":"0.1.0"}',
+          member: 'packages/web',
+        },
+      ],
+      versionsJson: '{ ".": { "version": "1.0.0" }, "packages/core": "0.1.0" }',
+      versionFile: null,
+      changelog: '## 1.1.0\n\n- feat: a',
+      existingChangelog: null,
+    });
+
+    assertEquals(result.files.get('packages/core/deno.json'), member.replace('0.1.0', '1.1.0'));
+    assertEquals(result.files.get('packages/web/package.json'), '{"version":"1.1.0"}');
+    assertEquals(JSON.parse(result.files.get('.pls/versions.json')!), {
+      '.': { version: '1.1.0' },
+      'packages/core': { version: '1.1.0' },
+    });
+  });
+
+  await t.step('a workspace member manifest that is not JSON stops the release', () => {
+    const error = assertThrows(
+      () =>
+        buildReleaseFiles({
+          version: '1.1.0',
+          from: '1.0.0',
+          type: 'minor',
+          manifests: [{
+            path: 'packages/core/deno.json',
+            content: '{ broken',
+            member: 'packages/core',
+          }],
+          versionsJson: null,
+          versionFile: null,
+          changelog: '## 1.1.0',
+          existingChangelog: null,
+        }),
+      PlsError,
+      'packages/core/deno.json is not valid JSON',
+    );
+    assertEquals(error.code, 'MANIFEST_INVALID');
   });
 
   await t.step('includes both deno.json and package.json when present', () => {

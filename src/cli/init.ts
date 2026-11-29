@@ -76,9 +76,7 @@ export async function init(args: string[]): Promise<void> {
         `${project.manifest} does not contain a version field. Use --version to specify.`,
       );
     }
-    if (project.workspaces.length > 0) {
-      output.info('Workspaces', project.workspaces.join(', '));
-    }
+    output.workspaceManifests(project.workspaceManifests);
   } else {
     output.warn('No project manifest found');
     if (!parsed.version) {

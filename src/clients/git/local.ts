@@ -107,6 +107,25 @@ export class LocalGit implements LocalRepo, BranchSyncable, RemoteDetectable {
     return await runtime.pathExists(join(this.cwd, path));
   }
 
+  async listDirectories(path: string): Promise<string[]> {
+    try {
+      return await runtime.listDirectories(join(this.cwd, path));
+    } catch (error) {
+      // No directory there is an answer, as in readFile. One that is there
+      // and cannot be read is not: its packages would be left out.
+      const code = error instanceof Error && 'code' in error ? error.code : undefined;
+      if (code === 'ENOENT' || code === 'ENOTDIR') return [];
+
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new PlsError(
+        `Could not list the directories in ${path}: ${reason}\n` +
+          `The path exists in ${this.cwd} but is not a directory pls can read. Check its permissions.`,
+        'DIRECTORY_READ_FAILED',
+        { path },
+      );
+    }
+  }
+
   // --- Git History ---
 
   async getCommitsSince(rev: string | null, until?: string): Promise<Commit[]> {
