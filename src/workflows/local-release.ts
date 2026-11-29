@@ -168,8 +168,7 @@ export async function localReleaseWorkflow(
 
   // 8. Create tag
   const newTag = `v${bump.to}`;
-  // Plain text, as `pls release` writes it: the changelog of the release PR
-  // is HTML for GitHub, which a tag message shows as it is.
+  // Plain text, one line per commit, as `pls release` writes it.
   const tagMessage = generateReleaseTagMessage(
     { version: bump.to, from: bump.from, type: bump.type },
     `## Changes\n${generateCommitList(bump.commits)}`,
