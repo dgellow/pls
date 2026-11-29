@@ -160,7 +160,12 @@ Deno.test('syncWorkflow', async (t) => {
 
     const result = await syncWorkflow(host, { prNumber: 7, baseBranch: 'main' });
 
-    assertEquals(result, { synced: true, oldVersion: '1.1.0', newVersion: '1.1.0-beta.0' });
+    assertEquals(result, {
+      synced: true,
+      oldVersion: '1.1.0',
+      newVersion: '1.1.0-beta.0',
+      bump: { from: '1.0.0', to: '1.1.0-beta.0', type: 'transition' },
+    });
     assertEquals(commits.length, 1);
     assertEquals(
       branchFile('CHANGELOG.md'),
@@ -169,7 +174,10 @@ Deno.test('syncWorkflow', async (t) => {
     );
     assertStringIncludes(branchFile('.pls/versions.json')!, '"version": "1.1.0-beta.0"');
     assertStringIncludes(branchFile('deno.json')!, '"version": "1.1.0-beta.0"');
-    assertStringIncludes(commits[0].message, 'version: 1.1.0-beta.0');
+    assertStringIncludes(
+      commits[0].message,
+      '---pls-release---\nversion: 1.1.0-beta.0\nfrom: 1.0.0\ntype: transition\n',
+    );
     assertEquals(pr.title, 'chore: release v1.1.0-beta.0');
     assertStringIncludes(pr.body, ':current:chosen -->');
   });
