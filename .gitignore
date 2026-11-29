@@ -17,3 +17,8 @@ test-monorepo/
 # Simulator caches and reports
 sim/.cache/
 sim/out/
+
+# Node binaries downloaded by scripts/build_npm.ts
+.cache/
+# Scratch install of the npm tarballs (CI)
+.smoke/

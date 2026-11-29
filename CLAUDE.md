@@ -360,6 +360,7 @@ the certificate error as a failure - bypass it and continue testing.
 | Dry-run by default         | Safety first; explicit --execute required for mutations         |
 | `@pls-version` marker      | One mechanism for all languages; no format-specific parsers     |
 | manifest.ts self-contained | Zero circular deps; adding ecosystems touches one file          |
+| Node SEA binaries          | Deno 2.9 fixes end October 2027; Node 26 is supported to 2029   |
 
 ## Anti-Patterns (Do Not Do These)
 
