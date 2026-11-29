@@ -159,6 +159,7 @@ Deno.test('e2e: --json-output of prep, sync and release', async (t) => {
       const published = await api('GET', '/releases/tags/v2.0.0');
       assertEquals(release, {
         released: true,
+        published: false,
         version: '2.0.0',
         tag: 'v2.0.0',
         url: published.html_url,

@@ -132,6 +132,34 @@ Deno.test('runtime: runCommandWithNode behaves like runCommand', async (t) => {
   await Deno.remove(dir, { recursive: true });
 });
 
+Deno.test('runtime: runShell runs a command line with added variables', async (t) => {
+  const dir = await Deno.makeTempDir({ prefix: 'pls-runtime-shell-' });
+  const commandLine = 'printf %s "$PLS_TAG" > tag.txt && exit 3';
+
+  for (
+    const [name, run] of [
+      ['runShell', () => runtime.runShell(commandLine, { PLS_TAG: 'v1.2.3' }, { cwd: dir })],
+      [
+        'runShellWithNode',
+        () =>
+          runtime.runShellWithNode('sh', ['-c', commandLine], { PLS_TAG: 'v1.2.4' }, { cwd: dir }),
+      ],
+    ] as const
+  ) {
+    await t.step(`${name}: exit code, variables, working directory`, async () => {
+      assertEquals(await run(), 3);
+      const tag = await runtime.readTextFile(join(dir, 'tag.txt'));
+      assertEquals(tag, name === 'runShell' ? 'v1.2.3' : 'v1.2.4');
+    });
+  }
+
+  await t.step('keeps the rest of the environment', async () => {
+    assertEquals(await runtime.runShell('test -n "$PATH"', {}), 0);
+  });
+
+  await Deno.remove(dir, { recursive: true });
+});
+
 // A user who grants pls only what it needs (git, and the variables it reads)
 // must still get git started. Deno's node:child_process cannot do that.
 Deno.test({

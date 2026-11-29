@@ -5,8 +5,8 @@
  * is written against node: APIs, which Deno, Node and Bun all provide, so the
  * rest of pls does not depend on the runtime it runs on.
  *
- * One call is runtime-specific: on Deno, programs are started with
- * Deno.Command (see runCommand).
+ * One thing is runtime-specific: on Deno, programs are started with
+ * Deno.Command (see runCommand and runShell).
  */
 
 import process from 'node:process';
@@ -138,6 +138,53 @@ export function runCommandWithNode(
         stderr: decode(stderr),
       });
     });
+  });
+}
+
+/**
+ * Run a command line in the platform's shell (sh, or cmd.exe on Windows),
+ * with its output going to pls's own stdout and stderr, as a CI step's
+ * would. `env` is added to the environment. Resolves with the exit code (1
+ * when the shell was ended by a signal); rejects when the shell cannot be
+ * started.
+ */
+export function runShell(
+  commandLine: string,
+  env: Record<string, string>,
+  options: CommandOptions = {},
+): Promise<number> {
+  const [shell, ...shellArgs] = process.platform === 'win32'
+    ? ['cmd.exe', '/d', '/s', '/c', commandLine]
+    : ['sh', '-c', commandLine];
+  const deno = (globalThis as { Deno?: typeof Deno }).Deno;
+  if (deno) {
+    return new deno.Command(shell, {
+      args: shellArgs,
+      cwd: options.cwd,
+      env,
+      stdin: 'null',
+      stdout: 'inherit',
+      stderr: 'inherit',
+    }).output().then(({ code }) => code);
+  }
+  return runShellWithNode(shell, shellArgs, env, options);
+}
+
+/** runShell for runtimes other than Deno. Exported so the tests can run it on Deno as well. */
+export function runShellWithNode(
+  shell: string,
+  shellArgs: string[],
+  env: Record<string, string>,
+  options: CommandOptions = {},
+): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(shell, shellArgs, {
+      cwd: options.cwd,
+      env: { ...process.env, ...env },
+      stdio: ['ignore', 'inherit', 'inherit'],
+    });
+    child.on('error', reject);
+    child.on('close', (code: number | null) => resolve(code ?? 1));
   });
 }
 

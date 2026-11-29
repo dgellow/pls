@@ -19,6 +19,8 @@ import * as semver from '../lib/semver.ts';
 
 export interface ReleaseResult {
   released: boolean;
+  /** The publish command ran and succeeded in this run (see ReleaseOptions.publish). */
+  published: boolean;
   version: string | null;
   tag: string | null;
   url: string | null;
@@ -31,10 +33,20 @@ export interface ReleaseResult {
 export interface ReleaseOptions {
   /** Configuration (for branch sync) */
   config?: PlsConfig;
+  /**
+   * Publishes the release (for example `npm publish`), between the tag and
+   * the GitHub Release. A release whose GitHub Release is missing is not
+   * complete, and the next run completes it: so a publish that failed runs
+   * again on the next run, and so does one that succeeded when creating the
+   * GitHub Release then failed. Only releases pls made are published, not
+   * the version a project had when it adopted pls.
+   */
+  publish?: (release: { version: string; tag: string }) => Promise<void>;
 }
 
 const DEFAULT_RESULT: ReleaseResult = {
   released: false,
+  published: false,
   version: null,
   tag: null,
   url: null,
@@ -99,6 +111,10 @@ export async function releaseWorkflow(
   }
 
   const tag = `v${version}`;
+  // Only what pls released is published: its release commit carries the
+  // block. The version a project had when it adopted pls was published
+  // before, and publishing it again would fail on every run.
+  const publish = options.publish && metadata ? () => options.publish!({ version, tag }) : null;
 
   // 3. Check if tag already exists
   const existingTag = await host.getTag(tag);
@@ -129,12 +145,13 @@ export async function releaseWorkflow(
     const relevantCommits = filterReleasableCommits(commits);
     const commitList = generateCommitList(relevantCommits);
 
-    const releaseUrl = await ensureRelease(
+    const { url: releaseUrl, published } = await ensureRelease(
       host,
       tag,
       `Release ${tag}`,
       await releaseNotes(repo, host, version, releaseRev, commitList),
       isPrerelease,
+      publish,
     );
 
     // Branch sync (Strategy B)
@@ -149,6 +166,7 @@ export async function releaseWorkflow(
 
     return {
       released: false,
+      published,
       version,
       tag,
       url: releaseUrl,
@@ -196,16 +214,18 @@ export async function releaseWorkflow(
     }
     if (raced) {
       const isPrerelease = semver.getStage(version) !== 'stable';
-      const releaseUrl = await ensureRelease(
+      const { url: releaseUrl, published } = await ensureRelease(
         host,
         tag,
         `Release ${tag}`,
         notes,
         isPrerelease,
+        publish,
       );
 
       return {
         ...DEFAULT_RESULT,
+        published,
         version,
         tag,
         url: releaseUrl,
@@ -217,12 +237,13 @@ export async function releaseWorkflow(
 
   // 6. Create GitHub Release
   const isPrerelease = semver.getStage(version) !== 'stable';
-  const releaseUrl = await ensureRelease(
+  const { url: releaseUrl, published } = await ensureRelease(
     host,
     tag,
     `Release ${tag}`,
     notes,
     isPrerelease,
+    publish,
   );
 
   // 7. Sync branches for Strategy B (next → main)
@@ -237,6 +258,7 @@ export async function releaseWorkflow(
 
   return {
     released: true,
+    published,
     version,
     tag,
     url: releaseUrl,
@@ -289,10 +311,10 @@ async function releaseNotes(
 }
 
 /**
- * Make sure a GitHub Release exists for the tag and return its URL.
- *
- * Throws when the release neither exists nor can be created: a run that
- * leaves a tag without its release must not report success.
+ * The GitHub Release of `tag`, created if it is missing. The GitHub Release
+ * marks the release as complete, so `publish` runs before it is created: a
+ * failed publish leaves the tag without its release, and the next run, which
+ * completes such a tag, publishes again.
  */
 async function ensureRelease(
   host: CodeHost,
@@ -300,25 +322,48 @@ async function ensureRelease(
   name: string,
   body: string,
   prerelease: boolean,
-): Promise<string> {
+  publish: (() => Promise<void>) | null,
+): Promise<{ url: string; published: boolean }> {
   const existing = await host.getReleaseUrl(tag);
-  if (existing) return existing;
+  if (existing) return { url: existing, published: false };
+
+  let published = false;
+  if (publish) {
+    try {
+      await publish();
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new PlsError(
+        `Tag ${tag} exists, but publishing it failed: ${reason}\n` +
+          `The GitHub Release is created once publishing succeeds. Fix the cause, then run ` +
+          `"pls release" again: it publishes ${tag} again and creates the release.`,
+        'PUBLISH_FAILED',
+        { tag, cause: error instanceof PlsError ? error.details : reason },
+      );
+    }
+    published = true;
+  }
 
   try {
-    return await host.createRelease(tag, name, body, prerelease);
+    return { url: await host.createRelease(tag, name, body, prerelease), published };
   } catch (error) {
     // It may exist after all: another run created it, or the response to our
     // own request was lost on the way back.
     const url = await host.getReleaseUrl(tag).catch(() => null);
-    if (url) return url;
+    if (url) return { url, published };
 
     const reason = error instanceof Error ? error.message : String(error);
+    const republish = published
+      ? `\n${tag} was published. The next run publishes it again before it creates the ` +
+        `release, so the publish command has to accept a version that is already published.`
+      : '';
     throw new PlsError(
       `Tag ${tag} exists, but its GitHub Release could not be created.\n${reason}\n\n` +
         `Check that the token can create releases (permission "contents: write"), ` +
-        `then run "pls release" again: it creates the missing release for an existing tag.`,
+        `then run "pls release" again: it creates the missing release for an existing tag.` +
+        republish,
       'RELEASE_CREATE_FAILED',
-      { tag, cause: error instanceof PlsError ? error.details : reason },
+      { tag, published, cause: error instanceof PlsError ? error.details : reason },
     );
   }
 }
