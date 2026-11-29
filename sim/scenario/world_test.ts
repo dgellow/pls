@@ -68,7 +68,17 @@ Deno.test('world: a request to the npm registry stays inside the simulator and i
 Deno.test('steps: a changelog heading names a version only as a whole word', () => {
   assert(headingNames('## 1.1.0', '1.1.0'));
   assert(headingNames('## [1.1.0](http://host/compare/v1.0.0...v1.1.0) (2026-11-13)', '1.1.0'));
-  assert(headingNames('# v1.1.0', '1.1.0') === false, 'v1.1.0 is one word');
+  assert(headingNames('# v1.1.0', '1.1.0'), 'a tag names its version');
+  assert(headingNames('## [v1.1.1](https://host/compare/v1.1.0...v1.1.1) - 2026-11-29', '1.1.1'));
+  assert(
+    headingNames('## [v1.1.1](https://host/compare/v1.1.0...v1.1.1) - 2026-11-29', '1.1.0') ===
+      false,
+    'a compare link names the previous version, not the heading',
+  );
+  assert(
+    headingNames('## [1.1.1](http://host/compare/v1.1.0...v1.1.1) (2026-11-13)', '1.1.0') === false,
+  );
+  assert(headingNames('## xv1.1.0', '1.1.0') === false, 'xv1.1.0 is one word');
   assert(headingNames('## 11.1.0', '1.1.0') === false);
   assert(headingNames('## 1.1.01', '1.1.0') === false);
   assert(headingNames('## 1x1y0', '1.1.0') === false, 'a dot is not a wildcard');
