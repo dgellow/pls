@@ -440,7 +440,7 @@ export const edge: Scenario[] = [
     async run(w: World) {
       need(w, 'release-pr');
       await w.land(feature('add export command'));
-      await w.land(fix('handle empty input'), 'push', { settle: false });
+      await w.land(fix('handle empty input'), undefined, { settle: false });
       await w.merge(w.releasePR());
       await w.settle();
       await expectReleased(w, '1.1.0');
@@ -465,7 +465,7 @@ export const edge: Scenario[] = [
       need(w, 'release-pr');
       await w.land(feature('add export command'));
       await w.merge(w.releasePR());
-      await w.land(feature('add import command'), 'push', { settle: false });
+      await w.land(feature('add import command'), undefined, { settle: false });
       await w.settle();
       await expectReleased(w, '1.1.0');
       const next = await upcoming(w);

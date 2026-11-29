@@ -109,7 +109,7 @@ export const recovery: Scenario[] = [
     async run(w: World) {
       need(w, 'release-pr');
       // First push: its runs start, read the repository, and are held at their first write.
-      await w.land(feature('add export command'), 'push', { settle: false });
+      await w.land(feature('add export command'), undefined, { settle: false });
       const held = w.runner.takeAll().map(({ run, start }) => {
         const barrier = w.sim.barrier((req) =>
           req.runId === run.id && req.method !== 'GET' && !req.path.endsWith('git-upload-pack') &&
@@ -120,7 +120,7 @@ export const recovery: Scenario[] = [
       });
       await Promise.all(held.map((h) => h.ready));
       // Second push arrives; its runs complete while the first ones are still held.
-      await w.land(fix('handle empty input'), 'push', { settle: false });
+      await w.land(fix('handle empty input'), undefined, { settle: false });
       for (const { start } of w.runner.takeAll()) await start();
       // The older runs now finish last.
       for (const h of held) h.barrier.release();

@@ -26,6 +26,11 @@ export interface MappedChange {
   message: string;
   files: Files;
   labels: string[];
+  /**
+   * The kind of change is marked only on a pull request (by its labels), so a
+   * plain push would lose it. `World.land` then lands it through a pull request.
+   */
+  needsPR?: boolean;
 }
 
 export interface WorkflowOptions {
