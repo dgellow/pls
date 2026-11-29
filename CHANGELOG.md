@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.9.0
+
+### Features
+
+- **sim:** add tagpr and knope
+- **sim:** land a change through a pull request when only a label marks it
+- **sim:** answer for github.com and api.github.com through an HTTPS proxy
+- publish with pls release --publish, and retry a failed publish
+- write the error of a failed command to the --json-output file
+
+### Bug Fixes
+
+- **sim:** read v-prefixed changelog headings and rebased release pull requests
+- **sim:** accept refs/heads/<branch> in the pull request API
+- **sim:** count the calls a run makes with a PAT secret as the run's
+- **sim:** check out the merge commit in runs for a merged pull request
+- **sim:** no contents from 1 MiB on, as on api.github.com
+- decide a concurrent tag from the tag, not the error's wording
+- tell GitHub API refusals apart, and say what to do
+- stop the release when a manifest is not valid JSON
+
+### Documentation
+
+- **sim:** the refs/heads/ head filter is checked against api.github.com
+- **sim:** note that refs/heads/ branch names are inferred from knope
+
+### Tests
+
+- the --json-output files of prep, sync and release
+
 ## 0.8.1
 
 ### Features
