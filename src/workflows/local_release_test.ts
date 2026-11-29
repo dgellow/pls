@@ -207,6 +207,41 @@ Deno.test('localReleaseWorkflow', async (t) => {
       await cleanup();
     }
   });
+
+  await t.step('writes commit text as it is, in the changelog and the tag', async () => {
+    const { git, cleanup } = await createTestRepo();
+
+    try {
+      await setupVersionedRepo(git, '1.2.3');
+      await git.writeFile('src/a.ts', 'a');
+      await git.commitAll('Core: gère les réponses vides — “quotes”');
+      await git.writeFile('src/b.ts', 'b');
+      await git.commitAll(
+        'feat(api): drop the v1 routes\n\n' +
+          'BREAKING CHANGE: the /v1 routes are removed; use /v2.\n' +
+          'Signed-off-by: S <s@example.com>',
+      );
+
+      await localReleaseWorkflow(git, { dryRun: false, push: false });
+
+      assertEquals(
+        await git.readFile('CHANGELOG.md'),
+        '# Changelog\n\n## 2.0.0\n\n' +
+          '### ⚠️ Breaking Changes\n\n' +
+          '- **api:** drop the v1 routes\n\n  the /v1 routes are removed; use /v2.\n\n' +
+          '### Other Changes\n\n' +
+          '- Core: gère les réponses vides — “quotes”\n',
+      );
+      const message = await git.getTagMessage('v2.0.0');
+      assertStringIncludes(
+        message!,
+        '## Changes\n- feat(api)!: drop the v1 routes\n- Core: gère les réponses vides — “quotes”\n',
+      );
+      assertEquals(message!.includes('Signed-off-by'), false);
+    } finally {
+      await cleanup();
+    }
+  });
 });
 
 // --- Transition Workflow ---
