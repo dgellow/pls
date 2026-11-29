@@ -222,15 +222,18 @@ export class World {
    * Land a change on main.
    * `push` commits on main and pushes. The other methods go through a pull
    * request opened by the contributor and merged by the maintainer in the UI.
+   * Without `via`, a change is pushed, unless the tool marks its kind only on
+   * a pull request (`MappedChange.needsPR`): it is then squash-merged.
    */
   async land(
     change: Change | string,
-    via: 'push' | MergeMethod = 'push',
+    via?: 'push' | MergeMethod,
     opts: { files?: Files; prBody?: string; extraCommits?: string[]; settle?: boolean } = {},
   ): Promise<string> {
     const mapped = typeof change === 'string'
-      ? { message: change, files: {} as Files, labels: [] as string[] }
+      ? { message: change, files: {} as Files, labels: [] as string[], needsPR: false }
       : await this.tool.change(this, change);
+    via ??= mapped.needsPR ? 'squash' : 'push';
     const files: Files = {
       [`src/change-${++this.branchCounter}.txt`]: `${mapped.message}\n`,
       ...mapped.files,

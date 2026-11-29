@@ -183,7 +183,7 @@ export async function releaseUnder(w: World, arm: () => void): Promise<void> {
     arm();
   } else {
     arm();
-    await w.land(feature('add export command'), 'push', { settle: false });
+    await w.land(feature('add export command'), undefined, { settle: false });
   }
   await w.settle();
 }
