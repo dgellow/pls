@@ -12,7 +12,7 @@ import type {
   UpdatePROptions,
 } from '../domain/types.ts';
 import { hasReleaseMetadata, parseReleaseMetadata } from '../domain/release-metadata.ts';
-import type { CodeHost, HostCommit } from '../domain/vcs.ts';
+import type { CodeHost, DescriptionFormat, HostCommit } from '../domain/vcs.ts';
 import { PlsError } from '../lib/error.ts';
 
 export interface GitHubClientOptions {
@@ -112,6 +112,15 @@ function localServerUrl(apiUrl: string): string | null {
 }
 
 export class GitHub implements CodeHost {
+  /**
+   * GitHub turns a full commit SHA in a pull request description into a link
+   * to the commit ("autolinked references"). It does not in files of the
+   * repository, which is why CHANGELOG.md carries no SHAs.
+   */
+  readonly prDescription: DescriptionFormat = {
+    commitReference: (rev) => rev,
+  };
+
   private owner: string;
   private repo: string;
   private token: string;

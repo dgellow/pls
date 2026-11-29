@@ -43,6 +43,7 @@ function createStatefulHost(
   let revCounter = 0;
 
   const host: CodeHost = {
+    prDescription: { commitReference: (rev: string) => rev },
     readFile: (path: string, _ref?: string) => Promise.resolve(baseFiles.get(path) ?? null),
     fileExists: (path: string, _ref?: string) => Promise.resolve(baseFiles.has(path)),
     commit: (changes: FileChanges, _message: string, _parentRev: string) => {

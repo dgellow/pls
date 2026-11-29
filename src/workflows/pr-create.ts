@@ -8,7 +8,7 @@ import type { CodeHost, LocalRepo } from '../domain/vcs.ts';
 import type { FileChanges, PullRequest, VersionBump } from '../domain/types.ts';
 import { calculateBump, classifyStep, nextVersions } from '../domain/bump.ts';
 import { filterReleasableCommits } from '../domain/commits.ts';
-import { generateChangelog, generateReleaseNotes } from '../domain/changelog.ts';
+import { generateReleaseNotes } from '../domain/changelog.ts';
 import {
   buildReleaseFiles,
   createInitialVersionsManifest,
@@ -148,7 +148,6 @@ async function prepareOnce(
     type: chosenVersion ? releaseTypeOf(bump, chosenVersion) : bump.type,
   };
   const changelogEntry = generateReleaseNotes(effectiveBump); // For CHANGELOG.md (with version header)
-  const changelog = generateChangelog(effectiveBump); // For PR body (body only)
 
   const manifests = await readUpdatableManifests((p) => host.readFile(p, baseRev));
   const existingChangelog = await host.readFile('CHANGELOG.md', baseRev);
@@ -172,7 +171,7 @@ async function prepareOnce(
   });
 
   // 7. Generate PR body
-  const prBody = generatePRBody(bump, changelog, chosenVersion);
+  const prBody = generatePRBody(bump, host.prDescription, chosenVersion);
   const prTitle = `chore: release v${selectedVersion}`;
 
   if (dryRun) {

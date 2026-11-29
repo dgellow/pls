@@ -67,8 +67,19 @@ export interface HostCommit {
   parents: RevisionId[];
 }
 
+/**
+ * What pls needs to know about the markup of a pull request description on
+ * a code host. pls writes descriptions in Markdown; whatever depends on the
+ * host beyond that is answered here.
+ */
+export interface DescriptionFormat {
+  /** Text the host shows as a link to the commit `rev`. */
+  commitReference(rev: RevisionId): string;
+}
+
 /** Code hosting platform (GitHub, GitLab, etc.). */
 export interface CodeHost {
+  readonly prDescription: DescriptionFormat;
   readFile(path: string, ref?: string): Promise<string | null>;
   fileExists(path: string, ref?: string): Promise<boolean>;
   commit(files: FileChanges, message: string, parentRev: RevisionId): Promise<RevisionId>;
