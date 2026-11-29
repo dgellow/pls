@@ -111,6 +111,7 @@ function releasePRFixture(): {
 
   const host = {
     prDescription: descriptionFormat,
+    releaseDescription: { ...descriptionFormat, maxLength: 125_000 },
     readFile: (path: string, ref?: string) =>
       Promise.resolve((ref === 'pls-release' ? branch : main).get(path) ?? null),
     getPR: () => Promise.resolve(pr),

@@ -13,11 +13,6 @@ import { releaseWorkflow } from './pr-release.ts';
  */
 function createMockRepo(overrides: Partial<LocalRepo> = {}): LocalRepo {
   return {
-    prDescription: {
-      commitReference: (rev: string) => rev,
-      maxLength: 65_536,
-      fileUrl: (path: string, rev: string) => `https://host.test/blob/${rev}/${path}`,
-    },
     readFile: () => Promise.resolve(null),
     fileExists: () => Promise.resolve(false),
     getCommitsSince: () => Promise.resolve([]),
@@ -40,6 +35,16 @@ function createMockRepo(overrides: Partial<LocalRepo> = {}): LocalRepo {
  */
 function createMockHost(overrides: Partial<CodeHost> = {}): CodeHost {
   return {
+    prDescription: {
+      commitReference: (rev: string) => rev,
+      maxLength: 65_536,
+      fileUrl: (path: string, rev: string) => `https://host.test/blob/${rev}/${path}`,
+    },
+    releaseDescription: {
+      commitReference: (rev: string) => rev,
+      maxLength: 125_000,
+      fileUrl: (path: string, rev: string) => `https://host.test/blob/${rev}/${path}`,
+    },
     readFile: () => Promise.resolve(null),
     fileExists: () => Promise.resolve(false),
     commit: () => Promise.resolve('new-rev'),
@@ -607,4 +612,86 @@ Deno.test('releaseWorkflow', async (t) => {
       assertEquals(result.version, null);
     },
   );
+});
+
+Deno.test('releaseWorkflow writes the CHANGELOG.md entry into the release', async (t) => {
+  const changelog = '# Changelog\n\n## 1.1.0\n\n### ⚠️ Breaking Changes\n\n- drop v1\n\n' +
+    '  the v1 handlers are gone\n\n### Features\n\n- add export\n\n## 1.0.0\n\n- Initial release\n';
+
+  /** The repository at the release commit of 1.1.0, with `files` in its tree. */
+  const repoWith = (files: Record<string, string>) => {
+    const release = atReleaseCommit('1.1.0', '1.0.0');
+    return createMockRepo({
+      ...release,
+      readFile: (path) => path in files ? Promise.resolve(files[path]) : release.readFile!(path),
+      getCommitsSince: () =>
+        Promise.resolve([
+          { ...makeCommit('feat', 'drop v1'), breaking: true },
+          makeCommit('feat', 'add export'),
+        ]),
+    });
+  };
+  /** A host that records the release body and the tag message. */
+  const recording = (overrides: Partial<CodeHost> = {}) => {
+    const seen = { body: '', tagMessage: '' };
+    const host = createMockHost({
+      createTag: (_name, _rev, message) => {
+        seen.tagMessage = message;
+        return Promise.resolve();
+      },
+      createRelease: (_tag, _name, body) => {
+        seen.body = body;
+        return Promise.resolve('https://host.test/releases/v1.1.0');
+      },
+      ...overrides,
+    });
+    return { host, seen };
+  };
+
+  await t.step('the release says what the changelog says for its version', async () => {
+    const { host, seen } = recording();
+
+    await releaseWorkflow(repoWith({ 'CHANGELOG.md': changelog }), host);
+
+    assertEquals(
+      seen.body,
+      '### ⚠️ Breaking Changes\n\n- drop v1\n\n  the v1 handlers are gone\n\n### Features\n\n- add export',
+    );
+  });
+
+  await t.step('the tag message lists the commits, a breaking one marked with "!"', async () => {
+    const { host, seen } = recording();
+
+    await releaseWorkflow(repoWith({ 'CHANGELOG.md': changelog }), host);
+
+    assertStringIncludes(seen.tagMessage, '## Changes\n- feat!: drop v1\n- feat: add export\n');
+  });
+
+  await t.step('without an entry for the version, the release lists the commits', async () => {
+    const { host, seen } = recording();
+
+    await releaseWorkflow(repoWith({ 'CHANGELOG.md': '# Changelog\n\n## 1.0.0\n\n- x\n' }), host);
+    assertEquals(seen.body, '## Changes\n- feat!: drop v1\n- feat: add export');
+
+    await releaseWorkflow(repoWith({}), host);
+    assertEquals(seen.body, '## Changes\n- feat!: drop v1\n- feat: add export');
+  });
+
+  await t.step('an entry longer than the host accepts becomes a link to it', async () => {
+    const { host, seen } = recording({
+      releaseDescription: {
+        commitReference: (rev) => rev,
+        maxLength: 40,
+        fileUrl: (path, rev) => `https://host.test/blob/${rev}/${path}`,
+      },
+    });
+
+    await releaseWorkflow(repoWith({ 'CHANGELOG.md': changelog }), host);
+
+    assertEquals(
+      seen.body,
+      'The notes of this release are longer than a release description can be. ' +
+        'They are in [CHANGELOG.md](https://host.test/blob/head-rev/CHANGELOG.md).',
+    );
+  });
 });

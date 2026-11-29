@@ -68,17 +68,16 @@ export interface HostCommit {
 }
 
 /**
- * What pls needs to know about the markup of a pull request description on
- * a code host. pls writes descriptions in Markdown; whatever depends on the
- * host beyond that is answered here.
+ * What pls needs to know about a text it writes on a code host: the
+ * description of a pull request or of a release. pls writes Markdown;
+ * whatever depends on the host beyond that is answered here.
  */
 export interface DescriptionFormat {
   /** Text the host shows as a link to the commit `rev`. */
   commitReference(rev: RevisionId): string;
   /**
    * The longest description the host accepts, in UTF-16 code units
-   * (`String.length`). A longer one is refused when the pull request is
-   * opened or edited.
+   * (`String.length`). A longer one is refused.
    */
   readonly maxLength: number;
   /** Address of the file `path` as it is in the commit `rev`. */
@@ -88,6 +87,7 @@ export interface DescriptionFormat {
 /** Code hosting platform (GitHub, GitLab, etc.). */
 export interface CodeHost {
   readonly prDescription: DescriptionFormat;
+  readonly releaseDescription: DescriptionFormat;
   readFile(path: string, ref?: string): Promise<string | null>;
   fileExists(path: string, ref?: string): Promise<boolean>;
   commit(files: FileChanges, message: string, parentRev: RevisionId): Promise<RevisionId>;

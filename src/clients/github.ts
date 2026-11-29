@@ -129,11 +129,26 @@ export class GitHub implements CodeHost {
   readonly prDescription: DescriptionFormat = {
     commitReference: (rev) => rev,
     maxLength: 65_536,
-    fileUrl: (path, rev) =>
-      `${this.webUrl}/${this.owner}/${this.repo}/blob/${encodeURIComponent(rev)}/${
-        path.split('/').map(encodeURIComponent).join('/')
-      }`,
+    fileUrl: (path, rev) => this.fileUrl(path, rev),
   };
+
+  /**
+   * Release descriptions on GitHub: as for pull requests, with a limit of
+   * 125,000 characters. GitHub does not document the limit; it is the one
+   * its API enforces with a validation error (intuit/auto#2418), and the
+   * one release-it stays under.
+   */
+  readonly releaseDescription: DescriptionFormat = {
+    commitReference: (rev) => rev,
+    maxLength: 125_000,
+    fileUrl: (path, rev) => this.fileUrl(path, rev),
+  };
+
+  private fileUrl(path: string, rev: string): string {
+    return `${this.webUrl}/${this.owner}/${this.repo}/blob/${encodeURIComponent(rev)}/${
+      path.split('/').map(encodeURIComponent).join('/')
+    }`;
+  }
 
   private owner: string;
   private repo: string;

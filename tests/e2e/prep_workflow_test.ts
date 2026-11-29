@@ -48,6 +48,11 @@ function createStatefulHost(
       maxLength: 65_536,
       fileUrl: (path: string, rev: string) => `https://host.test/blob/${rev}/${path}`,
     },
+    releaseDescription: {
+      commitReference: (rev: string) => rev,
+      maxLength: 125_000,
+      fileUrl: (path: string, rev: string) => `https://host.test/blob/${rev}/${path}`,
+    },
     readFile: (path: string, _ref?: string) => Promise.resolve(baseFiles.get(path) ?? null),
     fileExists: (path: string, _ref?: string) => Promise.resolve(baseFiles.has(path)),
     commit: (changes: FileChanges, _message: string, _parentRev: string) => {
