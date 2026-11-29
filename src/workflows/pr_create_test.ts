@@ -70,6 +70,11 @@ function fixture(
       maxLength: 65_536,
       fileUrl: (path: string, rev: string) => `https://host.test/blob/${rev}/${path}`,
     },
+    releaseDescription: {
+      commitReference: (rev: string) => rev,
+      maxLength: 125_000,
+      fileUrl: (path: string, rev: string) => `https://host.test/blob/${rev}/${path}`,
+    },
     findPR: () => Promise.resolve(existingPR),
     updatePR: () => Promise.resolve(),
     getCommitsAhead: () => Promise.resolve(ahead),

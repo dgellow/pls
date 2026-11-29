@@ -370,6 +370,11 @@ Deno.test('GitHub pull request descriptions refer to a commit by its full SHA', 
 Deno.test('GitHub pull request descriptions: limit and file links', () => {
   const github = new GitHub({ owner: 'acme', repo: 'widget', token: 't' });
   assertEquals(github.prDescription.maxLength, 65_536);
+  assertEquals(github.releaseDescription.maxLength, 125_000);
+  assertEquals(
+    github.releaseDescription.fileUrl('CHANGELOG.md', 'abc'),
+    'https://github.com/acme/widget/blob/abc/CHANGELOG.md',
+  );
   assertEquals(
     github.prDescription.fileUrl('CHANGELOG.md', 'f785b75ed223700aea011e422dfcd5940a0a3542'),
     'https://github.com/acme/widget/blob/f785b75ed223700aea011e422dfcd5940a0a3542/CHANGELOG.md',

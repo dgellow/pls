@@ -12,7 +12,7 @@ import { parseVersionsManifest } from '../domain/files.ts';
 import type { PlsConfig } from '../domain/config.ts';
 import { parseReleaseMetadata } from '../domain/release-metadata.ts';
 import { generateReleaseTagMessage } from '../domain/release-metadata.ts';
-import { generateCommitList } from '../domain/changelog.ts';
+import { changelogEntryNotes, generateCommitList } from '../domain/changelog.ts';
 import { filterReleasableCommits } from '../domain/commits.ts';
 import { PlsError } from '../lib/error.ts';
 import * as semver from '../lib/semver.ts';
@@ -133,7 +133,7 @@ export async function releaseWorkflow(
       host,
       tag,
       `Release ${tag}`,
-      `## Changes\n${commitList}`,
+      await releaseNotes(repo, host, version, releaseRev, commitList),
       isPrerelease,
     );
 
@@ -171,6 +171,7 @@ export async function releaseWorkflow(
     { version, from: fromVersion, type: bumpType },
     `## Changes\n${commitList}`,
   );
+  const notes = await releaseNotes(repo, host, version, releaseRev, commitList);
 
   // 5. Create tag
   const recovered = existingTag !== null && !existingTag.isPlsRelease;
@@ -185,7 +186,7 @@ export async function releaseWorkflow(
         host,
         tag,
         `Release ${tag}`,
-        `## Changes\n${commitList}`,
+        notes,
         isPrerelease,
       );
 
@@ -206,7 +207,7 @@ export async function releaseWorkflow(
     host,
     tag,
     `Release ${tag}`,
-    `## Changes\n${commitList}`,
+    notes,
     isPrerelease,
   );
 
@@ -241,6 +242,36 @@ export async function releaseWorkflow(
  */
 async function findVersionCommit(repo: LocalRepo, version: string): Promise<string | null> {
   return await repo.findCommitByContent(`"${version}"`, '.pls/versions.json');
+}
+
+/**
+ * The description of the release: the CHANGELOG.md entry of the version, as
+ * the release PR showed it and as it was merged. When the file has no entry
+ * for the version (it does not exist, or the release was not made by pls),
+ * the list of commits, with a warning. An entry longer than the host accepts
+ * is replaced by a link to the file in the release commit.
+ */
+async function releaseNotes(
+  repo: LocalRepo,
+  host: CodeHost,
+  version: string,
+  releaseRev: string,
+  commitList: string,
+): Promise<string> {
+  const changelog = await repo.readFile('CHANGELOG.md');
+  const notes = changelog === null ? null : changelogEntryNotes(changelog, version);
+  if (notes === null) {
+    console.warn(
+      `⚠️  CHANGELOG.md has no "## ${version}" entry. ` +
+        `The release notes list the commits since the previous release instead.`,
+    );
+    return `## Changes\n${commitList}`;
+  }
+
+  const format = host.releaseDescription;
+  if (notes.length <= format.maxLength) return notes;
+  return `The notes of this release are longer than a release description can be. ` +
+    `They are in [CHANGELOG.md](${format.fileUrl('CHANGELOG.md', releaseRev)}).`;
 }
 
 /**

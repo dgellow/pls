@@ -4,6 +4,7 @@
 
 import { assertEquals } from '@std/assert';
 import {
+  changelogEntryNotes,
   extractChangelogEntry,
   generateChangelog,
   generateCommitList,
@@ -63,6 +64,16 @@ Deno.test('generateCommitList', async (t) => {
 
   await t.step('returns empty string for no commits', () => {
     assertEquals(generateCommitList([]), '');
+  });
+
+  await t.step('marks a breaking change as its header does', () => {
+    assertEquals(
+      generateCommitList([
+        makeCommit('feat', 'drop v1', 'api', true),
+        makeCommit(null, 'Rewrite the parser', null, true),
+      ]),
+      '- feat(api)!: drop v1\n- Rewrite the parser (breaking)',
+    );
   });
 
   await t.step('lists a commit without a type by its header alone', () => {
@@ -440,6 +451,14 @@ Deno.test('extractChangelogEntry', async (t) => {
     assertEquals(extractChangelogEntry(changelog, '2.0.0'), null);
     assertEquals(extractChangelogEntry('Version changed from 1.0.0 to 1.1.0\n', '1.1.0'), null);
   });
+});
+
+Deno.test('changelogEntryNotes is the entry without its heading', () => {
+  const changelog = '# Changelog\n\n## 1.1.0\n\n### Features\n\n- add x\n\n## 1.0.0\n\n- y\n';
+  assertEquals(changelogEntryNotes(changelog, '1.1.0'), '### Features\n\n- add x');
+  assertEquals(changelogEntryNotes(changelog, '1.0.0'), '- y');
+  assertEquals(changelogEntryNotes(changelog, '2.0.0'), null);
+  assertEquals(changelogEntryNotes('## 1.2.0\n', '1.2.0'), null);
 });
 
 Deno.test('retitleChangelogEntry changes only the heading', () => {

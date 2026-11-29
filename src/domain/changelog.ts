@@ -153,14 +153,15 @@ export function generateReleaseNotes(bump: VersionBump): string {
 }
 
 /**
- * Generate commit list (simple format for tag messages).
+ * Generate commit list (plain text, for tag messages). A breaking change is
+ * marked as in its header: `type(scope)!:`.
  */
 export function generateCommitList(commits: Commit[]): string {
   return commits
     .map((c) => {
-      if (c.type === null) return `- ${c.description}`;
+      if (c.type === null) return `- ${c.description}${c.breaking ? ' (breaking)' : ''}`;
       const scope = c.scope ? `(${c.scope})` : '';
-      return `- ${c.type}${scope}: ${c.description}`;
+      return `- ${c.type}${scope}${c.breaking ? '!' : ''}: ${c.description}`;
     })
     .join('\n');
 }
@@ -178,6 +179,17 @@ export function extractChangelogEntry(changelog: string, version: string): strin
   if (end === -1) end = lines.length;
 
   return lines.slice(start, end).join('\n').trimEnd();
+}
+
+/**
+ * The entry for `version` in a CHANGELOG.md without its heading: the notes
+ * of that release. Null if the file has no such entry, or it is empty.
+ */
+export function changelogEntryNotes(changelog: string, version: string): string | null {
+  const entry = extractChangelogEntry(changelog, version);
+  if (entry === null) return null;
+  const notes = entry.split('\n').slice(1).join('\n').trim();
+  return notes === '' ? null : notes;
 }
 
 /**
