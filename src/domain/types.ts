@@ -4,10 +4,34 @@
 
 import type { RevisionId } from './vcs.ts';
 
-/** Parsed conventional commit */
+/**
+ * The commit types pls sorts into changelog sections: feat and fix from
+ * Conventional Commits 1.0.0, the others from the Angular convention that
+ * @commitlint/config-conventional uses.
+ */
+export type CommitType =
+  | 'feat'
+  | 'fix'
+  | 'perf'
+  | 'refactor'
+  | 'docs'
+  | 'style'
+  | 'test'
+  | 'build'
+  | 'ci'
+  | 'chore'
+  | 'revert';
+
+/** Parsed commit */
 export interface Commit {
   rev: RevisionId;
-  type: string; // feat, fix, chore, docs, etc.
+  /**
+   * Null when the header does not start with one of the CommitType values:
+   * a subject without a prefix, or with a prefix that is not a type
+   * ("core: ...", "OpenAPI, FastAPI: ..."). The description is then the
+   * whole header.
+   */
+  type: CommitType | null;
   scope: string | null;
   description: string;
   breaking: boolean;

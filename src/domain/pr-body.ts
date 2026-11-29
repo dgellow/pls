@@ -16,6 +16,8 @@
  */
 
 import type { VersionBump, VersionOption, VersionSelection } from './types.ts';
+import { untypedCommits } from './commits.ts';
+import { UNTYPED_LABEL } from './changelog.ts';
 import * as semver from '../lib/semver.ts';
 
 const OPTIONS_START = '<!-- pls:options -->';
@@ -284,6 +286,26 @@ export function getUserOverride(body: string): string | null {
 }
 
 /**
+ * The note for commits without a Conventional Commits type, which pls counts
+ * as patch changes. Empty when every commit has a type.
+ */
+export function untypedCommitsNote(bump: VersionBump): string {
+  const count = untypedCommits(bump.commits).length;
+  if (count === 0) return '';
+  const subject = count === 1
+    ? '1 commit does not start with a Conventional Commits type (`feat:`, `fix:`, ...), so pls cannot tell what it changes and counts it'
+    : `${count} commits do not start with a Conventional Commits type (\`feat:\`, \`fix:\`, ...), so pls cannot tell what they change and counts them`;
+  return `> [!NOTE]
+> ${subject} as a patch change. ${
+    count === 1 ? 'It is' : 'They are'
+  } listed under "${UNTYPED_LABEL}". If ${
+    count === 1 ? 'it adds' : 'one of them adds'
+  } a feature or breaks compatibility, pick the version under Version Selection.
+
+`;
+}
+
+/**
  * Generate complete PR body.
  */
 export function generatePRBody(
@@ -299,7 +321,7 @@ export function generatePRBody(
 
 This PR was automatically created by pls.
 
-${changelog}
+${untypedCommitsNote(bump)}${changelog}
 
 ---
 *Merging this PR will create a GitHub release and tag.*

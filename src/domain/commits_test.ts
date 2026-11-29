@@ -3,9 +3,14 @@
  */
 
 import { assertEquals } from '@std/assert';
-import { filterReleasableCommits, groupByType, parseCommitMessage } from './commits.ts';
+import {
+  filterReleasableCommits,
+  groupByType,
+  parseCommitMessage,
+  untypedCommits,
+} from './commits.ts';
 import { parseGitLog } from '../clients/git/parse.ts';
-import type { Commit } from './types.ts';
+import type { Commit, CommitType } from './types.ts';
 
 Deno.test('parseCommitMessage', async (t) => {
   await t.step('parses conventional commit with type and description', () => {
@@ -37,11 +42,49 @@ Deno.test('parseCommitMessage', async (t) => {
     assertEquals(result?.breaking, true);
   });
 
-  await t.step('treats non-conventional commit as chore', () => {
+  await t.step('gives a commit without a type prefix no type', () => {
     const result = parseCommitMessage('abc123', 'Random commit message');
-    assertEquals(result?.type, 'chore');
+    assertEquals(result?.type, null);
     assertEquals(result?.description, 'Random commit message');
     assertEquals(result?.breaking, false);
+  });
+
+  await t.step('keeps a prefix that is not a type in the description', () => {
+    for (
+      const header of [
+        'Core: a handler without a response may fall off the end',
+        'fresh: route params are typed',
+        'OpenAPI, FastAPI: emit operation ids',
+        'Response headers: declared, typed and checked',
+        'feature: plural of nothing',
+      ]
+    ) {
+      const result = parseCommitMessage('abc123', header);
+      assertEquals(result?.type, null, header);
+      assertEquals(result?.scope, null, header);
+      assertEquals(result?.description, header);
+    }
+  });
+
+  await t.step('reads a type case-insensitively', () => {
+    const result = parseCommitMessage('abc123', 'Feat(API): add endpoint');
+    assertEquals(result?.type, 'feat');
+    assertEquals(result?.scope, 'API');
+    assertEquals(result?.description, 'add endpoint');
+  });
+
+  await t.step('keeps a breaking change declared by a commit without a type', () => {
+    const bang = parseCommitMessage('abc123', 'core!: drop the v1 handlers');
+    assertEquals(bang?.type, null);
+    assertEquals(bang?.description, 'core!: drop the v1 handlers');
+    assertEquals(bang?.breaking, true);
+
+    const footer = parseCommitMessage(
+      'abc123',
+      'Rewrite the parser\n\nBREAKING CHANGE: the v1 syntax is gone',
+    );
+    assertEquals(footer?.type, null);
+    assertEquals(footer?.breaking, true);
   });
 
   await t.step('parses various commit types', () => {
@@ -150,7 +193,11 @@ docs: update docs
 });
 
 Deno.test('filterReleasableCommits', async (t) => {
-  const makeCommit = (type: string, description: string, merge = false): Commit => ({
+  const makeCommit = (
+    type: CommitType | null,
+    description: string,
+    merge = false,
+  ): Commit => ({
     rev: 'abc123',
     type,
     scope: null,
@@ -199,8 +246,18 @@ Deno.test('filterReleasableCommits', async (t) => {
   });
 });
 
+Deno.test('untypedCommits returns the commits without a type', () => {
+  const commits = ['feat: a', 'Update the readme', 'core: b', 'fix: c'].map((m, i) =>
+    parseCommitMessage(`r${i}`, m)!
+  );
+  assertEquals(untypedCommits(commits).map((c) => c.description), [
+    'Update the readme',
+    'core: b',
+  ]);
+});
+
 Deno.test('groupByType', async (t) => {
-  const makeCommit = (type: string): Commit => ({
+  const makeCommit = (type: CommitType | null): Commit => ({
     rev: 'abc123',
     type,
     scope: null,

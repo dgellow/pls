@@ -9,12 +9,14 @@ import {
   generateCommitList,
   generateReleaseNotes,
   retitleChangelogEntry,
+  SECTION_ORDER,
 } from './changelog.ts';
+import { COMMIT_TYPES } from './commits.ts';
 import { prependChangelog } from './files.ts';
-import type { Commit, VersionBump } from './types.ts';
+import type { Commit, CommitType, VersionBump } from './types.ts';
 
 const makeCommit = (
-  type: string,
+  type: CommitType | null,
   description: string,
   scope: string | null = null,
   breaking = false,
@@ -60,6 +62,11 @@ Deno.test('generateCommitList', async (t) => {
 
   await t.step('returns empty string for no commits', () => {
     assertEquals(generateCommitList([]), '');
+  });
+
+  await t.step('lists a commit without a type by its header alone', () => {
+    const commits = [makeCommit(null, 'Core: keep the handler')];
+    assertEquals(generateCommitList(commits), '- Core: keep the handler');
   });
 });
 
@@ -130,6 +137,45 @@ Deno.test('generateChangelog', async (t) => {
     const featuresIndex = result.indexOf('Features');
 
     assertEquals(breakingIndex < featuresIndex, true);
+  });
+
+  await t.step('lists commits without a type under Other Changes, by their whole header', () => {
+    const bump: VersionBump = {
+      from: '0.2.1',
+      to: '0.2.2',
+      type: 'patch',
+      commits: [
+        makeCommit('fix', 'keep the status code', 'axum'),
+        makeCommit(null, 'Core: a handler without a response may fall off the end'),
+        makeCommit(null, 'Response headers: declared, typed and checked'),
+        makeCommit('chore', 'update deps'),
+      ],
+    };
+    assertEquals(
+      generateChangelog(bump),
+      [
+        '### Bug Fixes',
+        '',
+        '- **axum:** keep the status code',
+        '',
+        '### Other Changes',
+        '',
+        '- Core: a handler without a response may fall off the end',
+        '- Response headers: declared, typed and checked',
+        '',
+        '### Chores',
+        '',
+        '- update deps',
+      ].join('\n'),
+    );
+  });
+
+  await t.step('gives every commit type a place in the section order', () => {
+    for (const type of COMMIT_TYPES) {
+      assertEquals(SECTION_ORDER.includes(type), true, type);
+    }
+    assertEquals(SECTION_ORDER.includes(null), true);
+    assertEquals(SECTION_ORDER.length, COMMIT_TYPES.length + 1);
   });
 
   await t.step('returns empty for empty commits', () => {

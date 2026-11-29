@@ -19,6 +19,7 @@ import { sync } from './sync.ts';
 import { release } from './release.ts';
 import { LocalGit } from '../clients/git/local.ts';
 import { localReleaseWorkflow, transitionWorkflow } from '../workflows/local-release.ts';
+import { untypedCommits } from '../domain/commits.ts';
 import { PlsError } from '../lib/error.ts';
 import { checkPositionals, rejectUnknownOptions } from './args.ts';
 import * as runtime from '../lib/runtime.ts';
@@ -126,6 +127,7 @@ async function handleLocalRelease(args: string[]): Promise<void> {
 
   output.versionBump(result.bump.from, result.bump.to, result.bump.type);
   output.commits(result.bump.commits.length);
+  output.untypedCommits(untypedCommits(result.bump.commits));
 
   if (result.dryRun) {
     output.dryRun();

@@ -2,7 +2,7 @@
  * Tests for PR body generation and parsing.
  */
 
-import { assertEquals } from '@std/assert';
+import { assertEquals, assertStringIncludes } from '@std/assert';
 import {
   generateBootstrapPRBody,
   generateOptions,
@@ -11,11 +11,12 @@ import {
   getSelectedVersion,
   getUserOverride,
   parseOptionsBlock,
+  untypedCommitsNote,
   updatePRBody,
 } from './pr-body.ts';
-import type { Commit, VersionBump, VersionOption } from './types.ts';
+import type { Commit, CommitType, VersionBump, VersionOption } from './types.ts';
 
-const makeCommit = (type: string, description: string): Commit => ({
+const makeCommit = (type: CommitType | null, description: string): Commit => ({
   rev: 'abc123',
   type,
   scope: null,
@@ -267,6 +268,48 @@ Deno.test('generatePRBody', async (t) => {
     assertEquals(body.includes('automatically created by pls'), true);
     assertEquals(body.includes('Merging this PR'), true);
     assertEquals(body.includes('<details>'), true);
+  });
+
+  await t.step('has no note when every commit has a type', () => {
+    const body = generatePRBody(makeBump('1.0.0', '1.1.0', 'minor'), 'changes');
+    assertEquals(body.includes('[!NOTE]'), false);
+  });
+
+  await t.step('says above the changelog that commits without a type count as patch', () => {
+    const bump: VersionBump = {
+      from: '0.2.1',
+      to: '0.2.2',
+      type: 'patch',
+      commits: [
+        makeCommit('fix', 'keep the status code'),
+        makeCommit(null, 'Core: a handler may fall off the end'),
+        makeCommit(null, 'Response headers: declared, typed and checked'),
+      ],
+    };
+    const body = generatePRBody(bump, 'CHANGELOG');
+    const note = body.indexOf(
+      '> [!NOTE]\n> 2 commits do not start with a Conventional Commits type',
+    );
+    assertEquals(note > 0, true);
+    assertEquals(note < body.indexOf('CHANGELOG'), true);
+    assertStringIncludes(
+      body,
+      'counts them as a patch change. They are listed under "Other Changes".',
+    );
+    assertStringIncludes(body, 'pick the version under Version Selection.');
+  });
+
+  await t.step('words the note for a single commit without a type', () => {
+    const bump: VersionBump = {
+      from: '1.0.0',
+      to: '1.0.1',
+      type: 'patch',
+      commits: [makeCommit(null, 'Update the readme')],
+    };
+    assertStringIncludes(
+      untypedCommitsNote(bump),
+      'counts it as a patch change. It is listed under "Other Changes". If it adds a feature',
+    );
   });
 });
 
