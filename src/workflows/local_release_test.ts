@@ -321,6 +321,38 @@ Deno.test('a release whose tag is taken', async (t) => {
   }
 });
 
+Deno.test('a release with a manifest that is not JSON', async (t) => {
+  for (const dryRun of [true, false]) {
+    await t.step(
+      `${dryRun ? 'dry run' : 'execute'}: stops before it changes anything`,
+      async () => {
+        const { dir, git, cleanup } = await createTestRepo();
+
+        try {
+          await setupVersionedRepo(git, '1.2.2');
+          await git.writeFile('package.json', '{ broken');
+          await git.commitAll('feat: add a package.json');
+          const head = await git.getHeadRevision();
+
+          const error = await assertRejects(
+            () => localReleaseWorkflow(git, { dryRun, push: false }),
+            PlsError,
+          );
+          assertEquals(error.code, 'MANIFEST_INVALID');
+          assertStringIncludes(error.message, 'package.json is not valid JSON');
+
+          assertEquals(await git.getHeadRevision(), head);
+          assertEquals(await git.tagExists('v1.3.0'), false);
+          assertEquals(await run(dir, ['git', 'status', '--porcelain']), '');
+          assertEquals(await git.readFile('package.json'), '{ broken');
+        } finally {
+          await cleanup();
+        }
+      },
+    );
+  }
+});
+
 Deno.test('a release with push', async (t) => {
   await t.step('pushes the release commit and the tag', async () => {
     const { dir, git, cleanup } = await createTestRepo();

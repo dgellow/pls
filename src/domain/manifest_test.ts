@@ -2,7 +2,8 @@
  * Tests for manifest detection and version management.
  */
 
-import { assertEquals } from '@std/assert';
+import { assertEquals, assertThrows } from '@std/assert';
+import { PlsError } from '../lib/error.ts';
 import {
   detectManifest,
   extractVersionFromJson,
@@ -138,7 +139,7 @@ Deno.test('updateManifestVersion', async (t) => {
 Deno.test('updateJsonVersion', async (t) => {
   await t.step('updates version in JSON', () => {
     const content = JSON.stringify({ name: 'test', version: '1.0.0' }, null, 2);
-    const result = updateJsonVersion(content, '2.0.0');
+    const result = updateJsonVersion('package.json', content, '2.0.0');
     const parsed = JSON.parse(result);
 
     assertEquals(parsed.version, '2.0.0');
@@ -178,7 +179,7 @@ Deno.test('updateJsonVersion', async (t) => {
     ];
 
     for (const [content, expected] of cases) {
-      assertEquals(updateJsonVersion(content, '2.0.0'), expected);
+      assertEquals(updateJsonVersion('package.json', content, '2.0.0'), expected);
     }
   });
 
@@ -188,43 +189,72 @@ Deno.test('updateJsonVersion', async (t) => {
       '  "tools": [{ "version": "8.8.8" }],\n  "version": "1.0.0"\n}\n';
 
     assertEquals(
-      updateJsonVersion(content, '2.0.0'),
+      updateJsonVersion('package.json', content, '2.0.0'),
       content.replace('"version": "1.0.0"\n}', '"version": "2.0.0"\n}'),
     );
   });
 
   await t.step('escapes the new value as JSON', () => {
     assertEquals(
-      updateJsonVersion('{"version": "1.0.0"}', '2.0.0-"x"'),
+      updateJsonVersion('package.json', '{"version": "1.0.0"}', '2.0.0-"x"'),
       '{"version": "2.0.0-\\"x\\""}',
     );
   });
 
   await t.step('adds version field when missing', () => {
     const content = JSON.stringify({ name: 'test' }, null, 2);
-    const result = updateJsonVersion(content, '1.0.0');
+    const result = updateJsonVersion('package.json', content, '1.0.0');
     const parsed = JSON.parse(result);
 
     assertEquals(parsed.version, '1.0.0');
   });
 
-  await t.step('returns original on invalid JSON', () => {
-    const content = 'not valid json';
-    const result = updateJsonVersion(content, '1.0.0');
-    assertEquals(result, content);
+  await t.step('leaves a file with comments and no version field as it is', () => {
+    const content = '{\n  // tasks only\n  "tasks": { "dev": "deno run main.ts" },\n}\n';
+    assertEquals(updateJsonVersion('deno.json', content, '1.0.0'), content);
+  });
+
+  await t.step('refuses content that is not JSON, naming the file', () => {
+    for (const content of ['{ broken', 'not valid json', '{"version": "1.0.0",, }', '']) {
+      const error = assertThrows(
+        () => updateJsonVersion('package.json', content, '1.0.0'),
+        PlsError,
+        'package.json is not valid JSON',
+      );
+      assertEquals(error.code, 'MANIFEST_INVALID', content);
+    }
+  });
+
+  await t.step('refuses JSON that is not an object', () => {
+    const error = assertThrows(
+      () => updateJsonVersion('package.json', '["1.0.0"]', '2.0.0'),
+      PlsError,
+      'package.json must hold a JSON object',
+    );
+    assertEquals(error.code, 'MANIFEST_INVALID');
   });
 });
 
 Deno.test('extractVersionFromJson', async (t) => {
   await t.step('extracts version', () => {
-    assertEquals(extractVersionFromJson('{"version": "1.2.3"}'), '1.2.3');
+    assertEquals(extractVersionFromJson('package.json', '{"version": "1.2.3"}'), '1.2.3');
+  });
+
+  await t.step('extracts the version of a deno.json with comments', () => {
+    const content = '{\n  // the package\n  "version": "1.2.3", // released\n}\n';
+    assertEquals(extractVersionFromJson('deno.json', content), '1.2.3');
   });
 
   await t.step('returns null for missing version', () => {
-    assertEquals(extractVersionFromJson('{"name": "test"}'), null);
+    assertEquals(extractVersionFromJson('package.json', '{"name": "test"}'), null);
   });
 
-  await t.step('returns null for invalid JSON', () => {
-    assertEquals(extractVersionFromJson('not json'), null);
+  await t.step('refuses content that is not JSON, naming the file', () => {
+    const error = assertThrows(
+      () => extractVersionFromJson('deno.json', '{ broken'),
+      PlsError,
+      'deno.json is not valid JSON',
+    );
+    assertEquals(error.code, 'MANIFEST_INVALID');
   });
 });

@@ -6,6 +6,9 @@
  * Pure functions + a readFile callback for I/O.
  */
 
+import { parse as parseJsonc } from '@std/jsonc';
+import { PlsError } from '../lib/error.ts';
+
 /**
  * Manifests pls recognizes for project detection, in priority order.
  * First match wins in detectManifest().
@@ -45,7 +48,7 @@ export async function detectManifest(
       return {
         path: known.path,
         content,
-        version: known.updatable ? extractVersionFromJson(content) : null,
+        version: known.updatable ? extractVersionFromJson(known.path, content) : null,
       };
     }
   }
@@ -76,9 +79,44 @@ export async function readUpdatableManifests(
  *
  * When adding non-JSON manifests (e.g. Cargo.toml), dispatch on path here.
  */
-export function updateManifestVersion(_path: string, content: string, version: string): string {
+export function updateManifestVersion(path: string, content: string, version: string): string {
   // All currently updatable manifests are JSON
-  return updateJsonVersion(content, version);
+  return updateJsonVersion(path, content, version);
+}
+
+/**
+ * The top-level object of a JSON manifest. Comments and trailing commas are
+ * accepted, as deno.json allows them.
+ *
+ * Text that is not JSON stops the release: pls cannot tell which version the
+ * file holds, and a release that left it at the old version would say nothing.
+ */
+function parseManifest(path: string, content: string): Record<string, unknown> {
+  let parsed: unknown;
+  try {
+    parsed = parseJsonc(content.replace(/^\uFEFF/, ''));
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new PlsError(
+      `${path} is not valid JSON: ${reason}\n` +
+        `pls reads and updates the "version" field of ${path}. Fix the file, then run pls again.`,
+      'MANIFEST_INVALID',
+      { path, reason },
+    );
+  }
+  if (!isObject(parsed)) {
+    throw new PlsError(
+      `${path} must hold a JSON object, like {"name": "app", "version": "1.0.0"}.\n` +
+        `Fix the file, then run pls again.`,
+      'MANIFEST_INVALID',
+      { path },
+    );
+  }
+  return parsed;
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 /**
@@ -90,22 +128,26 @@ export function updateManifestVersion(_path: string, content: string, version: s
  * not reformat a file the project formats its own way.
  *
  * A manifest without a "version" field gets one added, which re-serializes
- * the file. Content that is not JSON is returned unchanged.
+ * the file. One with comments and no "version" field is returned unchanged:
+ * adding the field would drop the comments, and such a deno.json is a
+ * configuration file, not a package. Content that is not JSON throws
+ * MANIFEST_INVALID.
  */
-export function updateJsonVersion(content: string, version: string): string {
+export function updateJsonVersion(path: string, content: string, version: string): string {
+  const manifest = parseManifest(path, content);
+
   const span = findTopLevelValue(content, 'version');
   if (span && content[span.start] === '"') {
     return content.slice(0, span.start) + JSON.stringify(version) + content.slice(span.end);
   }
 
   try {
-    const json = JSON.parse(content);
-    json.version = version;
-    return JSON.stringify(json, null, 2) + '\n';
+    JSON.parse(content);
   } catch {
-    // If parsing fails, return original
+    // Valid only with comments or trailing commas, which re-serializing drops.
     return content;
   }
+  return JSON.stringify({ ...manifest, version }, null, 2) + '\n';
 }
 
 /**
@@ -217,13 +259,11 @@ function findTopLevelValue(text: string, key: string): { start: number; end: num
 }
 
 /**
- * Extract version from a JSON manifest (deno.json or package.json).
+ * Extract version from a JSON manifest (deno.json or package.json). Null when
+ * the manifest has no "version" string; content that is not JSON throws
+ * MANIFEST_INVALID.
  */
-export function extractVersionFromJson(content: string): string | null {
-  try {
-    const json = JSON.parse(content);
-    return json.version || null;
-  } catch {
-    return null;
-  }
+export function extractVersionFromJson(path: string, content: string): string | null {
+  const version = parseManifest(path, content).version;
+  return typeof version === 'string' && version ? version : null;
 }
