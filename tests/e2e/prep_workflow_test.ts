@@ -55,6 +55,7 @@ function createStatefulHost(
     },
     readFile: (path: string, _ref?: string) => Promise.resolve(baseFiles.get(path) ?? null),
     fileExists: (path: string, _ref?: string) => Promise.resolve(baseFiles.has(path)),
+    listDirectories: () => Promise.resolve([]),
     commit: (changes: FileChanges, _message: string, _parentRev: string) => {
       for (const [path, content] of changes) {
         committedFiles.set(path, content);

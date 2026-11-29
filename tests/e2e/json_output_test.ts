@@ -121,6 +121,7 @@ Deno.test('e2e: --json-output of prep, sync and release', async (t) => {
             merge: false,
           }],
         },
+        workspaceManifests: [],
         dryRun: false,
       });
     });

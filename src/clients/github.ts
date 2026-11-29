@@ -402,6 +402,25 @@ export class GitHub implements CodeHost {
     return content !== null;
   }
 
+  /**
+   * The contents API answers a directory with a list of its entries (up to
+   * 1,000), a file with one object, and a path that does not exist with 404.
+   */
+  async listDirectories(path: string, ref?: string): Promise<string[]> {
+    const query = ref ? `?ref=${ref}` : '';
+    const result = await this.requestSafe<unknown>(
+      `/repos/${this.owner}/${this.repo}/contents/${path}${query}`,
+    );
+    if (!Array.isArray(result)) return [];
+
+    return result
+      .filter((entry): entry is { type: string; name: string } =>
+        typeof entry === 'object' && entry !== null && entry.type === 'dir' &&
+        typeof entry.name === 'string'
+      )
+      .map((entry) => entry.name);
+  }
+
   // --- Atomic Commit ---
 
   async commit(

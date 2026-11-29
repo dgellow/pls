@@ -2,14 +2,16 @@
  * Tests for manifest detection and version management.
  */
 
-import { assertEquals, assertThrows } from '@std/assert';
+import { assertEquals, assertRejects, assertStringIncludes, assertThrows } from '@std/assert';
 import { PlsError } from '../lib/error.ts';
 import {
   detectManifest,
   extractVersionFromJson,
   readUpdatableManifests,
+  type UpdatableManifest,
   updateJsonVersion,
   updateManifestVersion,
+  workspaceManifestPaths,
 } from './manifest.ts';
 
 /** Helper: create a readFile stub from a map of path -> content. */
@@ -82,38 +84,288 @@ Deno.test('detectManifest', async (t) => {
   });
 });
 
+/**
+ * Helper: readUpdatableManifests on a repository of `files`. `emptyDirs` are
+ * directories that hold none of the files. Returns the manifests and the
+ * directories that were listed.
+ */
+async function readManifests(
+  files: Record<string, string>,
+  emptyDirs: string[] = [],
+): Promise<{ manifests: UpdatableManifest[]; listed: string[] }> {
+  const listed: string[] = [];
+  const listDirectories = (dir: string): Promise<string[]> => {
+    listed.push(dir);
+    const names = new Set<string>();
+    for (const path of [...Object.keys(files), ...emptyDirs.map((d) => `${d}/`)]) {
+      if (!path.startsWith(`${dir}/`)) continue;
+      const rest = path.slice(dir.length + 1).split('/');
+      if (rest.length > 1) names.add(rest[0]);
+    }
+    return Promise.resolve([...names]);
+  };
+  const manifests = await readUpdatableManifests(stubReadFile(files), listDirectories);
+  return { manifests, listed };
+}
+
+/** Helper: the error readUpdatableManifests fails with on `files`. */
+async function readManifestsError(files: Record<string, string>): Promise<PlsError> {
+  return await assertRejects(() => readManifests(files), PlsError);
+}
+
+const VERSION_1 = '{ "version": "1.0.0" }\n';
+const MEMBER = '{ "name": "@acme/member", "version": "0.1.0" }\n';
+
 Deno.test('readUpdatableManifests', async (t) => {
   await t.step('returns deno.json when present', async () => {
-    const result = await readUpdatableManifests(stubReadFile({
+    const { manifests } = await readManifests({
       'deno.json': JSON.stringify({ version: '1.0.0' }),
-    }));
+    });
 
-    assertEquals(result.length, 1);
-    assertEquals(result[0].path, 'deno.json');
+    assertEquals(manifests.length, 1);
+    assertEquals(manifests[0].path, 'deno.json');
   });
 
   await t.step('returns both deno.json and package.json when present', async () => {
-    const result = await readUpdatableManifests(stubReadFile({
+    const { manifests } = await readManifests({
       'deno.json': JSON.stringify({ version: '1.0.0' }),
       'package.json': JSON.stringify({ version: '1.0.0' }),
-    }));
+    });
 
-    assertEquals(result.length, 2);
-    assertEquals(result[0].path, 'deno.json');
-    assertEquals(result[1].path, 'package.json');
+    assertEquals(manifests.length, 2);
+    assertEquals(manifests[0].path, 'deno.json');
+    assertEquals(manifests[1].path, 'package.json');
   });
 
   await t.step('does not include go.mod', async () => {
-    const result = await readUpdatableManifests(stubReadFile({
+    const { manifests } = await readManifests({
       'go.mod': 'module example.com/app\n\ngo 1.22\n',
-    }));
+    });
 
-    assertEquals(result.length, 0);
+    assertEquals(manifests.length, 0);
   });
 
   await t.step('returns empty when no manifests found', async () => {
-    const result = await readUpdatableManifests(stubReadFile({}));
-    assertEquals(result.length, 0);
+    const { manifests } = await readManifests({});
+    assertEquals(manifests.length, 0);
+  });
+});
+
+Deno.test('readUpdatableManifests: workspace members', async (t) => {
+  await t.step('deno.json "workspace": the members after the root, "./" or not', async () => {
+    const { manifests, listed } = await readManifests({
+      'deno.json': '{ "version": "1.0.0", "workspace": ["./packages/a", "packages/b/"] }\n',
+      'packages/a/deno.json': MEMBER,
+      'packages/b/deno.json': MEMBER,
+    });
+
+    assertEquals(manifests, [
+      { path: 'deno.json', content: manifests[0].content },
+      { path: 'packages/a/deno.json', content: MEMBER, member: 'packages/a' },
+      { path: 'packages/b/deno.json', content: MEMBER, member: 'packages/b' },
+    ]);
+    assertEquals(workspaceManifestPaths(manifests), [
+      'packages/a/deno.json',
+      'packages/b/deno.json',
+    ]);
+    // Members named one by one need no directory listing.
+    assertEquals(listed, []);
+  });
+
+  await t.step('a deno.json with comments and trailing commas', async () => {
+    const { manifests } = await readManifests({
+      'deno.json': '{\n  // lockstep\n  "version": "1.0.0",\n' +
+        '  "workspace": [\n    "./packages/a", /* the core */\n  ],\n}\n',
+      'packages/a/deno.json': MEMBER,
+    });
+
+    assertEquals(workspaceManifestPaths(manifests), ['packages/a/deno.json']);
+  });
+
+  await t.step('deno.json "workspace": { "members": [...] }', async () => {
+    const { manifests } = await readManifests({
+      'deno.json': '{ "workspace": { "members": ["./packages/a"] } }\n',
+      'packages/a/deno.json': MEMBER,
+    });
+
+    assertEquals(workspaceManifestPaths(manifests), ['packages/a/deno.json']);
+  });
+
+  await t.step('package.json "workspaces", as a list and as { "packages": [...] }', async () => {
+    for (const workspaces of [['packages/a'], { packages: ['packages/a'], nohoist: ['**/x'] }]) {
+      const { manifests } = await readManifests({
+        'package.json': JSON.stringify({ name: 'root', version: '1.0.0', workspaces }),
+        'packages/a/package.json': MEMBER,
+      });
+
+      assertEquals(workspaceManifestPaths(manifests), ['packages/a/package.json']);
+    }
+  });
+
+  await t.step('a member with both manifests gets both', async () => {
+    const { manifests } = await readManifests({
+      'deno.json': '{ "workspace": ["packages/a"] }\n',
+      'packages/a/deno.json': MEMBER,
+      'packages/a/package.json': MEMBER,
+    });
+
+    assertEquals(workspaceManifestPaths(manifests), [
+      'packages/a/deno.json',
+      'packages/a/package.json',
+    ]);
+  });
+
+  await t.step('"<dir>/*": every directory inside, sorted, without manifest skipped', async () => {
+    const { manifests, listed } = await readManifests(
+      {
+        'package.json': '{ "version": "1.0.0", "workspaces": ["./packages/*"] }\n',
+        'packages/web/package.json': MEMBER,
+        'packages/api/deno.json': MEMBER,
+        'packages/fixtures/data.json': '{ "version": "9.9.9" }\n',
+        // Not matched by "*": hidden, and installed dependencies.
+        'packages/.cache/package.json': MEMBER,
+        'packages/node_modules/package.json': MEMBER,
+      },
+      ['packages/docs'],
+    );
+
+    assertEquals(listed, ['packages']);
+    assertEquals(workspaceManifestPaths(manifests), [
+      'packages/api/deno.json',
+      'packages/web/package.json',
+    ]);
+  });
+
+  await t.step('"<dir>/*" of a directory that does not exist matches nothing', async () => {
+    const { manifests } = await readManifests({
+      'package.json': '{ "workspaces": ["packages/*"] }\n',
+    });
+
+    assertEquals(manifests.map((m) => m.path), ['package.json']);
+  });
+
+  await t.step('a member listed twice is read once', async () => {
+    const { manifests } = await readManifests({
+      'deno.json': '{ "workspace": ["./packages/a", "packages/*"] }\n',
+      'package.json': '{ "workspaces": ["packages/a", "packages/b"] }\n',
+      'packages/a/package.json': MEMBER,
+      'packages/b/package.json': MEMBER,
+    });
+
+    assertEquals(workspaceManifestPaths(manifests), [
+      'packages/a/package.json',
+      'packages/b/package.json',
+    ]);
+  });
+
+  await t.step('"." is the root, already in the list', async () => {
+    const { manifests } = await readManifests({
+      'deno.json': '{ "version": "1.0.0", "workspace": [".", "./packages/a"] }\n',
+      'packages/a/deno.json': MEMBER,
+    });
+
+    assertEquals(manifests.map((m) => m.path), ['deno.json', 'packages/a/deno.json']);
+  });
+
+  await t.step('outside a workspace: no member, no listing', async () => {
+    const { manifests, listed } = await readManifests({
+      'deno.json': VERSION_1,
+      'package.json': VERSION_1,
+    });
+
+    assertEquals(workspaceManifestPaths(manifests), []);
+    assertEquals(listed, []);
+  });
+});
+
+Deno.test('readUpdatableManifests: workspaces pls refuses', async (t) => {
+  await t.step('a pattern other than "<dir>/*"', async () => {
+    const patterns = [
+      'packages/**',
+      'packages/*/lib',
+      'packages/a*',
+      'pack?ges/a',
+      'packages/[ab]',
+      'packages/{a,b}',
+      '*/core',
+      '*',
+      '!packages/internal',
+    ];
+    for (const pattern of patterns) {
+      for (const [path, field] of [['deno.json', 'workspace'], ['package.json', 'workspaces']]) {
+        const error = await readManifestsError({
+          [path]: JSON.stringify({ [field]: ['packages/a', pattern] }),
+          'packages/a/package.json': MEMBER,
+        });
+
+        assertEquals(error.code, 'WORKSPACE_PATTERN_UNSUPPORTED', pattern);
+        assertStringIncludes(error.message, `Workspace pattern "${pattern}"`);
+        assertStringIncludes(error.message, `(in "${field}" of ${path}) is not supported`);
+        assertStringIncludes(error.message, `List the members explicitly in ${path}`);
+        assertStringIncludes(error.message, 'or use "<dir>/*"');
+        assertEquals(error.details, { pattern, manifest: path });
+      }
+    }
+  });
+
+  await t.step('a member listed by name that has no manifest', async () => {
+    const error = await readManifestsError({
+      'deno.json': '{ "workspace": ["./packages/a", "./packages/gone"] }\n',
+      'packages/a/deno.json': MEMBER,
+      'packages/gone/README.md': 'moved\n',
+    });
+
+    assertEquals(error.code, 'WORKSPACE_MEMBER_NOT_FOUND');
+    assertStringIncludes(
+      error.message,
+      'Workspace member "./packages/gone" (in "workspace" of deno.json) has neither deno.json ' +
+        'nor package.json',
+    );
+    assertStringIncludes(error.message, 'or remove "./packages/gone" from deno.json');
+    assertEquals(error.details, {
+      member: './packages/gone',
+      dir: 'packages/gone',
+      manifest: 'deno.json',
+    });
+  });
+
+  await t.step('a member listed by name is checked even when "*" also matches it', async () => {
+    const error = await readManifestsError({
+      'package.json': '{ "workspaces": ["packages/*", "packages/docs"] }\n',
+      'packages/docs/index.md': '# docs\n',
+    });
+
+    assertEquals(error.code, 'WORKSPACE_MEMBER_NOT_FOUND');
+    assertStringIncludes(error.message, '"packages/docs" (in "workspaces" of package.json)');
+  });
+
+  await t.step('a member outside the repository', async () => {
+    for (const member of ['../shared', '/srv/shared', 'packages/../../shared']) {
+      const error = await readManifestsError({
+        'deno.json': JSON.stringify({ workspace: [member] }),
+      });
+
+      assertEquals(error.code, 'WORKSPACE_MEMBER_OUTSIDE_REPOSITORY', member);
+      assertStringIncludes(error.message, `Workspace member "${member}" in deno.json`);
+    }
+  });
+
+  await t.step('a workspace field that is not a list of directories', async () => {
+    for (const workspace of ['packages/a', [1], { members: 'packages/a' }]) {
+      const error = await readManifestsError({
+        'deno.json': JSON.stringify({ workspace }),
+      });
+
+      assertEquals(error.code, 'MANIFEST_INVALID');
+      assertStringIncludes(error.message, '"workspace" in deno.json must be a list');
+    }
+  });
+
+  await t.step('a root manifest that is not JSON', async () => {
+    const error = await readManifestsError({ 'package.json': '{ broken' });
+
+    assertEquals(error.code, 'MANIFEST_INVALID');
+    assertStringIncludes(error.message, 'package.json is not valid JSON');
   });
 });
 

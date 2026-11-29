@@ -33,7 +33,15 @@ export interface DetectedManifest {
 export interface UpdatableManifest {
   path: string;
   content: string;
+  /** The workspace member directory the manifest belongs to. Absent for the root manifests. */
+  member?: string;
 }
+
+/**
+ * Names of the directories directly inside `path`, a directory relative to the
+ * repository root. Empty when there is no directory at `path`.
+ */
+export type ListDirectories = (path: string) => Promise<string[]>;
 
 /**
  * Detect the primary project manifest.
@@ -56,21 +64,181 @@ export async function detectManifest(
 }
 
 /**
- * Read all manifests whose version field pls can update.
+ * Read all manifests whose version field pls can update: those at the root of
+ * the repository, then those of the workspace members the root manifests list.
  * Returns only manifests that exist.
+ *
+ * Workspaces are versioned in lockstep: every member gets the version of the
+ * repository. A member's deno.json and package.json, whichever exist, are
+ * updated like the root ones. See workspaceMembers for the entries pls reads.
  */
 export async function readUpdatableManifests(
+  readFile: (path: string) => Promise<string | null>,
+  listDirectories: ListDirectories,
+): Promise<UpdatableManifest[]> {
+  const manifests = await readManifestsIn('', readFile);
+  const seen = new Set(manifests.map((m) => m.path));
+
+  for (const member of await workspaceMembers(manifests, listDirectories)) {
+    const found = await readManifestsIn(member.dir, readFile);
+    // A directory that `<dir>/*` matches and that holds no manifest is not a
+    // package (fixtures, docs, ...). npm skips it the same way.
+    if (found.length === 0 && member.explicit) {
+      throw new PlsError(
+        `Workspace member "${member.entry}" (in "${member.field}" of ${member.listedIn}) has ` +
+          `neither deno.json nor package.json, so pls cannot give it the release version.\n` +
+          `Add a deno.json or package.json to ${member.dir}, or remove "${member.entry}" from ` +
+          `${member.listedIn}.`,
+        'WORKSPACE_MEMBER_NOT_FOUND',
+        { member: member.entry, dir: member.dir, manifest: member.listedIn },
+      );
+    }
+    for (const manifest of found) {
+      if (seen.has(manifest.path)) continue;
+      seen.add(manifest.path);
+      manifests.push({ ...manifest, member: member.dir });
+    }
+  }
+  return manifests;
+}
+
+/** Paths of the manifests that belong to workspace members, in the order they were read. */
+export function workspaceManifestPaths(manifests: UpdatableManifest[]): string[] {
+  return manifests.filter((m) => m.member !== undefined).map((m) => m.path);
+}
+
+/** The updatable manifests directly in `dir` ('' for the root) that exist. */
+async function readManifestsIn(
+  dir: string,
   readFile: (path: string) => Promise<string | null>,
 ): Promise<UpdatableManifest[]> {
   const manifests: UpdatableManifest[] = [];
   for (const known of KNOWN_MANIFESTS) {
     if (!known.updatable) continue;
-    const content = await readFile(known.path);
+    const path = dir ? `${dir}/${known.path}` : known.path;
+    const content = await readFile(path);
     if (content !== null) {
-      manifests.push({ path: known.path, content });
+      manifests.push({ path, content });
     }
   }
   return manifests;
+}
+
+/** A workspace member directory, and the entry of a root manifest that names it. */
+interface WorkspaceMember {
+  /** The directory, relative to the repository root, without "./" or a trailing "/". */
+  dir: string;
+  /** The entry as written in the root manifest. */
+  entry: string;
+  /** The root manifest that lists it, and the field. */
+  listedIn: string;
+  field: string;
+  /** Named on its own, rather than matched by `<dir>/*`. */
+  explicit: boolean;
+}
+
+/** Where each root manifest lists its workspace members. */
+const WORKSPACE_FIELDS: Record<string, { field: string; objectKey: string }> = {
+  // ["packages/a"] or { "members": ["packages/a"] }
+  'deno.json': { field: 'workspace', objectKey: 'members' },
+  // ["packages/a"] or { "packages": ["packages/a"] } (Yarn's form)
+  'package.json': { field: 'workspaces', objectKey: 'packages' },
+};
+
+const GLOB_CHARACTERS = /[*?[\]{}]/;
+
+/**
+ * The workspace members the root manifests list, in the order they list them.
+ *
+ * An entry is a directory ("packages/a", "./packages/a") or every directory
+ * directly inside one ("packages/*"). Hidden directories and node_modules are
+ * not matched by "*", as with the glob npm uses. Any other pattern is refused:
+ * guessing what it matches would release a set of packages nobody chose.
+ */
+async function workspaceMembers(
+  rootManifests: UpdatableManifest[],
+  listDirectories: ListDirectories,
+): Promise<WorkspaceMember[]> {
+  const members = new Map<string, WorkspaceMember>();
+  const add = (member: WorkspaceMember): void => {
+    const known = members.get(member.dir);
+    // An explicit entry is checked for a manifest, even when "*" matched it first.
+    if (!known || (member.explicit && !known.explicit)) members.set(member.dir, member);
+  };
+
+  for (const manifest of rootManifests) {
+    const where = WORKSPACE_FIELDS[manifest.path];
+    if (!where) continue;
+    const entries = workspaceEntries(manifest, where.field, where.objectKey);
+
+    for (const entry of entries) {
+      const listed = { entry, listedIn: manifest.path, field: where.field };
+      const segments = memberSegments(entry, manifest.path);
+      const negated = entry.startsWith('!');
+      const parent = segments.slice(0, -1).join('/');
+
+      if (!negated && !GLOB_CHARACTERS.test(entry)) {
+        add({ ...listed, dir: segments.join('/'), explicit: true });
+      } else if (
+        !negated && segments.at(-1) === '*' && parent !== '' && !GLOB_CHARACTERS.test(parent)
+      ) {
+        const names = (await listDirectories(parent))
+          .filter((name) => !name.startsWith('.') && name !== 'node_modules')
+          .sort();
+        for (const name of names) add({ ...listed, dir: `${parent}/${name}`, explicit: false });
+      } else {
+        throw new PlsError(
+          `Workspace pattern "${entry}" (in "${where.field}" of ${manifest.path}) is not ` +
+            `supported. pls reads member directories ("packages/a") and every directory of one ` +
+            `directory ("packages/*").\n` +
+            `List the members explicitly in ${manifest.path}, or use "<dir>/*".`,
+          'WORKSPACE_PATTERN_UNSUPPORTED',
+          { pattern: entry, manifest: manifest.path },
+        );
+      }
+    }
+  }
+  return [...members.values()];
+}
+
+/** The member entries of a root manifest's workspace field. */
+function workspaceEntries(
+  manifest: UpdatableManifest,
+  field: string,
+  objectKey: string,
+): string[] {
+  const value = parseManifest(manifest.path, manifest.content)[field];
+  if (value === undefined) return [];
+
+  const list = isObject(value) ? value[objectKey] ?? [] : value;
+  if (!Array.isArray(list) || !list.every((entry) => typeof entry === 'string')) {
+    throw new PlsError(
+      `"${field}" in ${manifest.path} must be a list of member directories, like ` +
+        `["packages/a", "packages/*"].\nFix the file, then run pls again.`,
+      'MANIFEST_INVALID',
+      { path: manifest.path, field },
+    );
+  }
+  return list;
+}
+
+/**
+ * The path segments of a member entry, without "." and empty segments. A
+ * member outside the repository is refused: pls would write a file it cannot
+ * commit.
+ */
+function memberSegments(entry: string, manifestPath: string): string[] {
+  const segments = entry.split('/').filter((s) => s !== '' && s !== '.');
+  if (entry.startsWith('/') || segments.includes('..')) {
+    throw new PlsError(
+      `Workspace member "${entry}" in ${manifestPath} is outside the repository. ` +
+        `pls releases the files of this repository only.\n` +
+        `Use a path inside the repository, relative to ${manifestPath}, like "packages/a".`,
+      'WORKSPACE_MEMBER_OUTSIDE_REPOSITORY',
+      { member: entry, manifest: manifestPath },
+    );
+  }
+  return segments;
 }
 
 /**

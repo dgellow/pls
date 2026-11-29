@@ -49,6 +49,17 @@ Deno.test('runtime', async (t) => {
     assertEquals(await runtime.pathExists(join(dir, 'nope')), false);
   });
 
+  await t.step('listDirectories names the directories only', async () => {
+    const packages = join(dir, 'packages');
+    await Deno.mkdir(join(packages, 'a'), { recursive: true });
+    await Deno.mkdir(join(packages, '.hidden'));
+    await Deno.writeTextFile(join(packages, 'README.md'), 'not a directory\n');
+    await Deno.symlink(join(packages, 'a'), join(packages, 'link'));
+
+    assertEquals((await runtime.listDirectories(packages)).sort(), ['.hidden', 'a']);
+    await assertRejects(() => runtime.listDirectories(join(dir, 'missing')));
+  });
+
   await t.step('runCommand returns the output and the exit code', async () => {
     const ok = await runtime.runCommand('git', ['--version']);
     assertEquals(ok.code, 0);

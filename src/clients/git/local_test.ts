@@ -59,6 +59,21 @@ Deno.test('LocalGit file operations', async (t) => {
       const exists = await git.fileExists('nonexistent.txt');
       assertEquals(exists, false);
     });
+
+    await t.step('listDirectories names the directories in the working tree', async () => {
+      await git.writeFile('packages/core/deno.json', '{}');
+      await git.writeFile('packages/web/package.json', '{}');
+      await git.writeFile('packages/README.md', 'not a directory');
+      await Deno.mkdir(`${dir}/packages/empty`);
+
+      assertEquals((await git.listDirectories('packages')).sort(), ['core', 'empty', 'web']);
+      assertEquals(await git.listDirectories('packages/core'), []);
+    });
+
+    await t.step('listDirectories of a missing directory or of a file is empty', async () => {
+      assertEquals(await git.listDirectories('nonexistent'), []);
+      assertEquals(await git.listDirectories('packages/README.md'), []);
+    });
   } finally {
     await cleanup();
   }

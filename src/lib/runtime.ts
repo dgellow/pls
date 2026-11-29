@@ -11,7 +11,7 @@
 
 import process from 'node:process';
 import { spawn } from 'node:child_process';
-import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 
 /** Command-line arguments, without the executable and the script. */
 export function args(): string[] {
@@ -36,6 +36,15 @@ export function exit(code: number): never {
 /** Read a file as UTF-8 text. Rejects when the file cannot be read. */
 export function readTextFile(path: string): Promise<string> {
   return readFile(path, 'utf8');
+}
+
+/**
+ * Names of the directories directly inside a directory. A symbolic link is
+ * not a directory here. Rejects when the directory cannot be read.
+ */
+export async function listDirectories(path: string): Promise<string[]> {
+  const entries = await readdir(path, { withFileTypes: true });
+  return entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name);
 }
 
 /** Write UTF-8 text to a file, replacing its content. The directory must exist. */

@@ -129,6 +129,44 @@ Deno.test('cli: where it is started', async (t) => {
   }
 });
 
+Deno.test('cli: the output names the workspace members that get the version', async (t) => {
+  const { dir, cleanup } = await releasableRepo();
+
+  try {
+    await t.step('outside a workspace, no line', async () => {
+      const result = await pls(dir, []);
+      assertEquals(result.code, 0, result.stderr);
+      assertEquals(result.stdout.includes('Workspace'), false, result.stdout);
+    });
+
+    await t.step('in a workspace, one line with the member manifests', async () => {
+      await Deno.writeTextFile(
+        `${dir}/package.json`,
+        '{ "name": "demo", "version": "1.2.2", "workspaces": ["packages/*"] }\n',
+      );
+      for (const name of ['api', 'web']) {
+        await Deno.mkdir(`${dir}/packages/${name}`, { recursive: true });
+        await Deno.writeTextFile(
+          `${dir}/packages/${name}/package.json`,
+          '{ "version": "1.2.2" }\n',
+        );
+      }
+
+      const result = await pls(dir, []);
+      assertEquals(result.code, 0, result.stderr);
+      assertEquals(
+        result.stdout.includes(
+          'Commits: 2\nWorkspace members: packages/api/package.json, packages/web/package.json\n',
+        ),
+        true,
+        result.stdout,
+      );
+    });
+  } finally {
+    await cleanup();
+  }
+});
+
 Deno.test('cli: an error is printed once', async () => {
   // A release with --push in a repository without a remote: git fails, and
   // its output must appear one time, not again as a dump of the error's fields.

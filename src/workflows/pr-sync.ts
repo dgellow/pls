@@ -101,7 +101,10 @@ export async function syncWorkflow(
   }
 
   // 7. Build files for new version
-  const manifests = await readUpdatableManifests((p) => host.readFile(p, baseBranch));
+  const manifests = await readUpdatableManifests(
+    (p) => host.readFile(p, baseBranch),
+    (p) => host.listDirectories(p, baseBranch),
+  );
   const existingChangelog = await host.readFile('CHANGELOG.md', baseBranch);
 
   // Get version file if configured

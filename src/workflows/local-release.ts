@@ -10,7 +10,7 @@ import { calculateBump, calculateTransition } from '../domain/bump.ts';
 import { filterReleasableCommits } from '../domain/commits.ts';
 import { generateCommitList, generateReleaseNotes } from '../domain/changelog.ts';
 import { buildReleaseFiles, parseVersionsManifest, requireVersionFile } from '../domain/files.ts';
-import { readUpdatableManifests } from '../domain/manifest.ts';
+import { readUpdatableManifests, workspaceManifestPaths } from '../domain/manifest.ts';
 import { generateReleaseTagMessage } from '../domain/release-metadata.ts';
 import { PlsError } from '../lib/error.ts';
 
@@ -19,6 +19,8 @@ export interface LocalReleaseResult {
   version: string | null;
   tag: string | null;
   bump: VersionBump | null;
+  /** Manifests of workspace members that get the version (lockstep). Empty outside a workspace. */
+  workspaceManifests: string[];
   dryRun: boolean;
 }
 
@@ -106,6 +108,7 @@ export async function localReleaseWorkflow(
       version: null,
       tag: null,
       bump: null,
+      workspaceManifests: [],
       dryRun,
     };
   }
@@ -118,6 +121,7 @@ export async function localReleaseWorkflow(
       version: null,
       tag: null,
       bump: null,
+      workspaceManifests: [],
       dryRun,
     };
   }
@@ -127,7 +131,10 @@ export async function localReleaseWorkflow(
   // 5. Build release files
   const changelogEntry = generateReleaseNotes(bump); // For CHANGELOG.md (with version header)
 
-  const manifests = await readUpdatableManifests((p) => repo.readFile(p));
+  const manifests = await readUpdatableManifests(
+    (p) => repo.readFile(p),
+    (p) => repo.listDirectories(p),
+  );
   const existingChangelog = await repo.readFile('CHANGELOG.md');
 
   // Get version file if configured
@@ -154,6 +161,7 @@ export async function localReleaseWorkflow(
       version: bump.to,
       tag: `v${bump.to}`,
       bump,
+      workspaceManifests: workspaceManifestPaths(manifests),
       dryRun: true,
     };
   }
@@ -185,6 +193,7 @@ export async function localReleaseWorkflow(
     version: bump.to,
     tag: newTag,
     bump,
+    workspaceManifests: workspaceManifestPaths(manifests),
     dryRun: false,
   };
 }
@@ -234,7 +243,10 @@ export async function transitionWorkflow(
   // 3. Build release files
   const changelog = `Transition to ${target}: ${from} → ${to}`;
 
-  const manifests = await readUpdatableManifests((p) => repo.readFile(p));
+  const manifests = await readUpdatableManifests(
+    (p) => repo.readFile(p),
+    (p) => repo.listDirectories(p),
+  );
   const existingChangelog = await repo.readFile('CHANGELOG.md');
 
   const versionFilePath = versions['.']?.versionFile;
@@ -260,6 +272,7 @@ export async function transitionWorkflow(
       version: to,
       tag: `v${to}`,
       bump,
+      workspaceManifests: workspaceManifestPaths(manifests),
       dryRun: true,
     };
   }
@@ -290,6 +303,7 @@ export async function transitionWorkflow(
     version: to,
     tag: newTag,
     bump,
+    workspaceManifests: workspaceManifestPaths(manifests),
     dryRun: false,
   };
 }

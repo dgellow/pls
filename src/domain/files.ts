@@ -167,6 +167,11 @@ export function parseVersionsManifest(content: string): VersionsManifest {
 /**
  * Update versions.json manifest.
  * Always uses object format: { ".": { "version": "x.y.z" } }
+ *
+ * Versions are in lockstep: an entry other than "." (a workspace member, as
+ * older versions of pls wrote them) gets the release version too and keeps
+ * its other fields. No entry is added for a member: "." is the version of the
+ * whole repository.
  */
 export function updateVersionsManifest(
   content: string | null,
@@ -188,6 +193,10 @@ export function updateVersionsManifest(
     } catch {
       // Invalid JSON, start fresh
     }
+  }
+
+  for (const [path, entry] of Object.entries(manifest)) {
+    if (path !== '.') manifest[path] = { ...entry, version };
   }
 
   // Update root version (preserve versionFile if present)

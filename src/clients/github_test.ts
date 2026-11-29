@@ -150,6 +150,56 @@ Deno.test('GitHub.readFile', async (t) => {
   });
 });
 
+Deno.test('GitHub.listDirectories', async (t) => {
+  await t.step('names the directories of a directory at a ref', async () => {
+    const requested: string[] = [];
+    await withApi(
+      (_req, url) => {
+        requested.push(url.pathname + url.search);
+        return Response.json([
+          { type: 'dir', name: 'core', path: 'packages/core' },
+          { type: 'file', name: 'README.md', path: 'packages/README.md' },
+          { type: 'symlink', name: 'link', path: 'packages/link' },
+          { type: 'submodule', name: 'vendored', path: 'packages/vendored' },
+          { type: 'dir', name: 'web', path: 'packages/web' },
+        ]);
+      },
+      async (github) => {
+        assertEquals(await github.listDirectories('packages', 'abc123'), ['core', 'web']);
+        assertEquals(requested, ['/repos/acme/widget/contents/packages?ref=abc123']);
+      },
+    );
+  });
+
+  await t.step('a directory that does not exist has none', async () => {
+    await withApi(
+      () => Response.json({ message: 'Not Found' }, { status: 404 }),
+      async (github) => {
+        assertEquals(await github.listDirectories('packages', 'main'), []);
+      },
+    );
+  });
+
+  await t.step('a file has none', async () => {
+    await withApi(
+      () => Response.json({ type: 'file', name: 'packages', encoding: 'base64', content: '' }),
+      async (github) => {
+        assertEquals(await github.listDirectories('packages'), []);
+      },
+    );
+  });
+
+  await t.step('a refused request is an error, not "no directories"', async () => {
+    await withApi(
+      () => Response.json({ message: 'Bad credentials' }, { status: 401 }),
+      async (github) => {
+        const error = await assertRejects(() => github.listDirectories('packages'), PlsError);
+        assertEquals(error.code, 'GITHUB_UNAUTHORIZED');
+      },
+    );
+  });
+});
+
 Deno.test('GitHub.commit keeps the mode of files that exist', async (t) => {
   /** Serve the routes commit() uses; record the tree it creates. */
   function api(trees: Record<string, unknown>): {

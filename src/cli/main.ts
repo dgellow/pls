@@ -127,6 +127,7 @@ async function handleLocalRelease(args: string[]): Promise<void> {
 
   output.versionBump(result.bump.from, result.bump.to, result.bump.type);
   output.commits(result.bump.commits.length);
+  output.workspaceManifests(result.workspaceManifests);
   output.untypedCommits(untypedCommits(result.bump.commits));
 
   if (result.dryRun) {
@@ -210,6 +211,7 @@ ${output.bold('EXAMPLES:')}
 
   output.info('Target', target);
   output.versionBump(result.bump!.from, result.bump!.to, 'transition');
+  output.workspaceManifests(result.workspaceManifests);
 
   if (result.dryRun) {
     output.dryRun();

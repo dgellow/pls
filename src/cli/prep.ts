@@ -122,6 +122,7 @@ export async function prep(args: string[]): Promise<void> {
 
   output.versionBump(result.bump.from, result.bump.to, result.bump.type);
   output.commits(result.bump.commits.length);
+  output.workspaceManifests(result.workspaceManifests);
   output.untypedCommits(
     untypedCommits(result.bump.commits),
     'If one of them adds a feature or breaks compatibility, pick the version in the release PR.',

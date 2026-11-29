@@ -25,6 +25,11 @@ export type RevisionId = string;
 export interface LocalRepo {
   readFile(path: string): Promise<string | null>;
   fileExists(path: string): Promise<boolean>;
+  /**
+   * Names of the directories directly inside `path` in the working tree, in
+   * no particular order. Empty when there is no directory at `path`.
+   */
+  listDirectories(path: string): Promise<string[]>;
   writeFile(path: string, content: string): Promise<void>;
   /**
    * Commits after `rev` (all commits if null), newest first, up to and
@@ -90,6 +95,11 @@ export interface CodeHost {
   readonly releaseDescription: DescriptionFormat;
   readFile(path: string, ref?: string): Promise<string | null>;
   fileExists(path: string, ref?: string): Promise<boolean>;
+  /**
+   * Names of the directories directly inside `path` at `ref`, in no
+   * particular order. Empty when there is no directory at `path`.
+   */
+  listDirectories(path: string, ref?: string): Promise<string[]>;
   commit(files: FileChanges, message: string, parentRev: RevisionId): Promise<RevisionId>;
   getBranchRevision(branch: string): Promise<RevisionId | null>;
   pointBranch(branch: string, rev: RevisionId, force?: boolean): Promise<void>;
