@@ -4,6 +4,7 @@
  * Syncs PR branch when user changes version selection.
  */
 
+import type { ReleaseMetadata } from '../domain/types.ts';
 import type { CodeHost } from '../domain/vcs.ts';
 import { classifyStep, nextVersions } from '../domain/bump.ts';
 import { extractChangelogEntry, retitleChangelogEntry } from '../domain/changelog.ts';
@@ -17,6 +18,18 @@ export interface SyncResult {
   synced: boolean;
   oldVersion: string | null;
   newVersion: string | null;
+  /**
+   * The bump the release commit records after the sync, as written in its
+   * ---pls-release--- metadata. Null when nothing was synced.
+   */
+  bump: SyncedBump | null;
+}
+
+/** A bump chosen in the release PR: from the released version to the chosen one. */
+export interface SyncedBump {
+  from: string;
+  to: string;
+  type: ReleaseMetadata['type'];
 }
 
 export interface SyncOptions {
@@ -39,7 +52,7 @@ export async function syncWorkflow(
   // 2. Parse selected version from body
   const selectedVersion = getSelectedVersion(pr.body);
   if (!selectedVersion) {
-    return { synced: false, oldVersion: null, newVersion: null };
+    return { synced: false, oldVersion: null, newVersion: null, bump: null };
   }
 
   // 3. The version the release branch holds now. The branch is what gets
@@ -56,6 +69,7 @@ export async function syncWorkflow(
       synced: false,
       oldVersion: branchVersion,
       newVersion: selectedVersion,
+      bump: null,
     };
   }
 
@@ -97,8 +111,13 @@ export async function syncWorkflow(
     versionFilePath ? await host.readFile(versionFilePath, baseBranch) : null,
   );
 
-  // Determine bump type from selection
-  const bumpType = determineBumpType(fromVersion, selectedVersion);
+  // The bump of the selection. The release commit records it, and the result
+  // reports it.
+  const bump: SyncedBump = {
+    from: fromVersion,
+    to: selectedVersion,
+    type: determineBumpType(fromVersion, selectedVersion),
+  };
 
   // The changelog entry is the one `pls prep` wrote to the release branch,
   // under the new version's heading. Only the version changes here.
@@ -119,9 +138,9 @@ export async function syncWorkflow(
   const changelog = retitleChangelogEntry(entry, selectedVersion);
 
   const { files, commitMessage } = buildReleaseFiles({
-    version: selectedVersion,
-    from: fromVersion,
-    type: bumpType,
+    version: bump.to,
+    from: bump.from,
+    type: bump.type,
     manifests,
     versionsJson: versionsContent,
     versionFile,
@@ -160,6 +179,7 @@ export async function syncWorkflow(
     synced: true,
     oldVersion: branchVersion,
     newVersion: selectedVersion,
+    bump,
   };
 }
 
