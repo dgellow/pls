@@ -4,10 +4,10 @@
 
 import { assertEquals } from '@std/assert';
 import { calculateBump, classifyStep, determineBumpType, nextVersions } from './bump.ts';
-import type { Commit } from './types.ts';
+import type { Commit, CommitType } from './types.ts';
 
 const makeCommit = (
-  type: string,
+  type: CommitType | null,
   breaking = false,
 ): Commit => ({
   rev: 'abc123',
@@ -66,6 +66,10 @@ Deno.test('determineBumpType', async (t) => {
       makeCommit('style'),
     ];
     assertEquals(determineBumpType(commits), 'patch');
+  });
+
+  await t.step('returns patch for commits without a type', () => {
+    assertEquals(determineBumpType([makeCommit(null)]), 'patch');
   });
 
   await t.step('returns null for empty commits', () => {

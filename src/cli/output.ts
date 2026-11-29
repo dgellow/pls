@@ -6,6 +6,7 @@
 
 import { bold, cyan, green, red, yellow } from '@std/fmt/colors';
 import { dirname } from '@std/path';
+import type { Commit } from '../domain/types.ts';
 import { PlsError } from '../lib/error.ts';
 import * as runtime from '../lib/runtime.ts';
 
@@ -82,6 +83,22 @@ export function fileChanges(files: Map<string, string>): void {
  */
 export function commits(count: number): void {
   console.log(`Commits: ${green(String(count))}`);
+}
+
+/**
+ * Warn about commits without a Conventional Commits type, which count as
+ * patch changes, and list them. Prints nothing when there are none.
+ */
+export function untypedCommits(commits: Commit[], hint?: string): void {
+  if (commits.length === 0) return;
+  const subject = commits.length === 1
+    ? '1 commit has no Conventional Commits type (feat:, fix:, ...) and counts'
+    : `${commits.length} commits have no Conventional Commits type (feat:, fix:, ...) and count`;
+  warn(`${subject} as a patch change:`);
+  for (const commit of commits) {
+    console.log(`   ${commit.rev.slice(0, 7)} ${commit.description}`);
+  }
+  if (hint) console.log(`   ${hint}`);
 }
 
 /**

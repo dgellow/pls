@@ -6,6 +6,7 @@ import { parseArgs } from '@std/cli/parse-args';
 import { LocalGit } from '../clients/git/local.ts';
 import { GitHub } from '../clients/github.ts';
 import { prepWorkflow } from '../workflows/pr-create.ts';
+import { untypedCommits } from '../domain/commits.ts';
 import { PlsError } from '../lib/error.ts';
 import { checkPositionals, rejectUnknownOptions } from './args.ts';
 import * as runtime from '../lib/runtime.ts';
@@ -121,6 +122,10 @@ export async function prep(args: string[]): Promise<void> {
 
   output.versionBump(result.bump.from, result.bump.to, result.bump.type);
   output.commits(result.bump.commits.length);
+  output.untypedCommits(
+    untypedCommits(result.bump.commits),
+    'If one of them adds a feature or breaks compatibility, pick the version in the release PR.',
+  );
 
   if (result.dryRun) {
     output.dryRun();

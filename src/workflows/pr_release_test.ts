@@ -4,7 +4,7 @@
 
 import { assertEquals, assertRejects, assertStringIncludes } from '@std/assert';
 import type { CodeHost, LocalRepo } from '../domain/vcs.ts';
-import type { Commit, ReleaseTag } from '../domain/types.ts';
+import type { Commit, CommitType, ReleaseTag } from '../domain/types.ts';
 import { PlsError } from '../lib/error.ts';
 import { releaseWorkflow } from './pr-release.ts';
 
@@ -80,7 +80,7 @@ function atReleaseCommit(
   };
 }
 
-function makeCommit(type: string, description: string): Commit {
+function makeCommit(type: CommitType | null, description: string): Commit {
   return {
     rev: 'abc123',
     type,

@@ -7,17 +7,17 @@
  * GitHub's markdown renderer. Other platforms may render differently.
  */
 
-import type { Commit, VersionBump } from './types.ts';
+import type { Commit, CommitType, VersionBump } from './types.ts';
 import { groupByType } from './commits.ts';
 
-/** Display names for commit types */
-const TYPE_LABELS: Record<string, string> = {
+/** Section headings for commit types */
+const TYPE_LABELS: Record<CommitType, string> = {
   feat: 'Features',
   fix: 'Bug Fixes',
+  perf: 'Performance Improvements',
+  refactor: 'Code Refactoring',
   docs: 'Documentation',
   style: 'Styles',
-  refactor: 'Code Refactoring',
-  perf: 'Performance Improvements',
   test: 'Tests',
   build: 'Build System',
   ci: 'CI',
@@ -25,13 +25,22 @@ const TYPE_LABELS: Record<string, string> = {
   revert: 'Reverts',
 };
 
-/** Order for changelog sections */
-const TYPE_ORDER = [
+/** Section heading for commits without a type (see Commit.type) */
+export const UNTYPED_LABEL = 'Other Changes';
+
+/**
+ * Order of the changelog sections. Commits without a type come after the
+ * changes users see and before the internal ones: they can be anything,
+ * features included.
+ */
+export const SECTION_ORDER: ReadonlyArray<CommitType | null> = [
   'feat',
   'fix',
   'perf',
+  null,
   'refactor',
   'docs',
+  'style',
   'test',
   'build',
   'ci',
@@ -76,8 +85,8 @@ function formatCommit(commit: Commit, inBreakingSection = false): string {
 /**
  * Generate changelog section for a commit type.
  */
-function formatSection(type: string, commits: Commit[]): string {
-  const label = TYPE_LABELS[type] || type;
+function formatSection(type: CommitType | null, commits: Commit[]): string {
+  const label = type === null ? UNTYPED_LABEL : TYPE_LABELS[type];
   const items = commits.map((c) => formatCommit(c)).join('\n');
   return `### ${label}\n\n${items}`;
 }
@@ -99,7 +108,7 @@ export function generateChangelog(bump: VersionBump): string {
   }
 
   // Other sections in order
-  for (const type of TYPE_ORDER) {
+  for (const type of SECTION_ORDER) {
     const commits = groups.get(type);
     if (!commits || commits.length === 0) continue;
 
@@ -107,14 +116,6 @@ export function generateChangelog(bump: VersionBump): string {
     const nonBreaking = commits.filter((c) => !c.breaking);
     if (nonBreaking.length === 0) continue;
 
-    sections.push(formatSection(type, nonBreaking));
-  }
-
-  // Handle unknown types
-  for (const [type, commits] of groups) {
-    if (TYPE_ORDER.includes(type)) continue;
-    const nonBreaking = commits.filter((c) => !c.breaking);
-    if (nonBreaking.length === 0) continue;
     sections.push(formatSection(type, nonBreaking));
   }
 
@@ -144,6 +145,7 @@ export function generateReleaseNotes(bump: VersionBump): string {
 export function generateCommitList(commits: Commit[]): string {
   return commits
     .map((c) => {
+      if (c.type === null) return `- ${c.description}`;
       const scope = c.scope ? `(${c.scope})` : '';
       return `- ${c.type}${scope}: ${c.description}`;
     })
