@@ -78,11 +78,13 @@ jobs:
           # A user's NODE_OPTIONS must not reach pls.
           NODE_OPTIONS='--require ./no-such-file.js' ./npm/pls-linux-x64/bin/pls --version
 
-      - name: Release a scratch repository
-        run: scripts/smoke_release ./npm/pls-linux-x64/bin/pls
-
-      - name: Send GitHub requests through HTTPS_PROXY
-        run: node scripts/proxy_check.mjs ./npm/pls-linux-x64/bin/pls
+      # The tests that start pls as a process, with the executable instead of the
+      # source: local releases, and prep, sync and release against the simulated
+      # GitHub at api.github.com through HTTPS_PROXY.
+      - name: Run the process tests against the executable
+        run: |
+          PLS_COMMAND="[\"$PWD/npm/pls-linux-x64/bin/pls\"]" ./scripts/test \
+            src/cli/main_test.ts tests/e2e/json_output_test.ts tests/e2e/workspace_test.ts
 
       - name: Test npm install
         run: |
@@ -162,10 +164,6 @@ jobs:
         shell: bash
         run: scripts/smoke_release "npm/${{ matrix.package }}/bin/${{ matrix.binary }}"
 
-      - name: Send GitHub requests through HTTPS_PROXY with the binary
-        if: matrix.package != 'pls-darwin-x64'
-        run: node scripts/proxy_check.mjs "npm/${{ matrix.package }}/bin/${{ matrix.binary }}"
-
       # From the tarballs `npm publish` would upload. Relative paths: bash on
       # Windows reads the backslashes of $RUNNER_TEMP as escapes.
       - name: Install the tarballs and release a scratch repository
@@ -176,4 +174,3 @@ jobs:
           (cd "npm/${{ matrix.package }}" && npm pack --pack-destination ../../.smoke/tgz)
           (cd .smoke/app && npm init -y > /dev/null && npm install ../tgz/*.tgz && npx pls --version)
           scripts/smoke_release node .smoke/app/node_modules/@dgellow/pls/pls.js
-          node scripts/proxy_check.mjs node .smoke/app/node_modules/@dgellow/pls/pls.js

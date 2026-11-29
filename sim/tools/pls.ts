@@ -1,5 +1,10 @@
 /**
- * pls, built from this repository's working tree.
+ * pls, built from this repository's working tree, or the program PLS_COMMAND
+ * names: a JSON array such as `["/abs/npm/pls-linux-x64/bin/pls"]`. CI sets it
+ * to the executable that is published.
+ *
+ * pls talks to api.github.com only, so it runs against the simulator as
+ * github.com (`host: 'github.com'`): through HTTPS_PROXY, as behind a proxy.
  *
  * Workflows follow the CI configuration in design.md: prep on every push to
  * main, sync when the release PR is edited, release on every push to main.
@@ -16,8 +21,32 @@ import { type Change, conventional, type Tool, type WorkflowOptions } from './to
 
 const bin = `${cacheDir}/bin`;
 
+/** The program PLS_COMMAND names, or null to build pls from the working tree. */
+function configuredCommand(): string[] | null {
+  const configured = Deno.env.get('PLS_COMMAND');
+  if (!configured) return null;
+  const command: unknown = JSON.parse(configured);
+  if (
+    !Array.isArray(command) || command.length === 0 ||
+    !command.every((part) =>
+      typeof part === 'string' && (!part.includes('/') || part.startsWith('/'))
+    )
+  ) {
+    throw new Error(
+      `PLS_COMMAND must be a JSON array of strings, files named by absolute path: ${configured}`,
+    );
+  }
+  return command;
+}
+
+/** A single-quoted word for sh. */
+function shellWord(word: string): string {
+  return `'${word.replaceAll("'", `'\\''`)}'`;
+}
+
 export const pls: Tool = {
   name: 'pls',
+  host: 'github.com',
   capabilities: [
     'release-pr',
     'pr-version-override',
@@ -29,10 +58,20 @@ export const pls: Tool = {
 
   async prepare(): Promise<void> {
     await Deno.mkdir(bin, { recursive: true });
-    // Built under a name of its own and moved into place: a simulator run already in
+    // Written under a name of its own and moved into place: a simulator run already in
     // progress never sees a missing binary, and two runs starting together do not
     // write the same file.
     const staged = `${bin}/pls.${Deno.pid}.next`;
+    const command = configuredCommand();
+    if (command) {
+      await Deno.writeTextFile(
+        staged,
+        `#!/bin/sh\nexec ${command.map(shellWord).join(' ')} "$@"\n`,
+        { mode: 0o755 },
+      );
+      await Deno.rename(staged, `${bin}/pls`);
+      return;
+    }
     await run(repoRoot, [
       Deno.execPath(),
       'compile',
@@ -51,6 +90,8 @@ export const pls: Tool = {
     const head = await run(repoRoot, ['git', 'rev-parse', '--short', 'HEAD']);
     const dirty = await run(repoRoot, ['git', 'status', '--porcelain', '--', 'src']);
     const v = (await run(repoRoot, [`${bin}/pls`, '--version'])).replace('pls v', '');
+    const command = configuredCommand();
+    if (command) return `${v} (${command.join(' ')})`;
     return `${v} (working tree at ${head}${dirty ? ', modified' : ''})`;
   },
 
