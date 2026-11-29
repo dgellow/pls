@@ -105,6 +105,23 @@ pls release
 3. GitHub workflow runs `pls sync --pr=123` to apply the selection
 4. On merge, `pls release` creates the tag and GitHub Release
 
+### Publishing
+
+To publish a package as part of the release, give `pls release` the command:
+
+```bash
+pls release --publish "npm publish"
+```
+
+pls creates the tag, runs the command with `PLS_VERSION` and `PLS_TAG` set, and creates the GitHub
+Release once the command succeeds. A tag without its GitHub Release is completed by the next run, so
+a publish that failed (a registry outage, an expired token) runs again on the next push to main.
+Publishing in a later step guarded by `released: true` would not run again: the tag exists by then.
+
+The command runs until the GitHub Release exists: also again when it succeeded and creating the
+GitHub Release then failed. It has to accept a version that is already published. The version a
+project had when it adopted pls is not published.
+
 ### PR Description Format
 
 The PR description includes a version selection block in a collapsible section:

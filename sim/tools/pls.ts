@@ -8,7 +8,7 @@
  * environment/shallow-checkout scenario covers.
  */
 
-import type { RunContext, Workflow } from '../actions/runner.ts';
+import type { Workflow } from '../actions/runner.ts';
 import type { PullRequest } from '../github/model.ts';
 import { Expectation, type World } from '../scenario/world.ts';
 import { cacheDir, repoRoot, run } from './install.ts';
@@ -82,21 +82,21 @@ export const pls: Tool = {
         permissions,
         checkout: { fetchDepth: opts.fetchDepth ?? 0 },
         steps: [
-          {
-            id: 'release',
-            name: 'pls release',
-            run: `pls release ${repo} --json-output "$RUNNER_TEMP/release.json"\n` +
-              'echo "released=$(jq -r .released "$RUNNER_TEMP/release.json")" >> "$GITHUB_OUTPUT"',
-            env: { GITHUB_TOKEN: token },
-          },
-          ...(opts.publish
-            ? [{
-              name: 'publish',
-              if: (ctx: RunContext) => ctx.outputs.release?.released === 'true',
-              run: opts.publish,
+          // pls runs the publish command itself, between the tag and the
+          // GitHub Release, so a failed publish is retried by the next run.
+          opts.publish
+            ? {
+              id: 'release',
+              name: 'pls release',
+              run: `pls release ${repo} --publish "$PUBLISH"`,
+              env: { GITHUB_TOKEN: token, PUBLISH: opts.publish },
+            }
+            : {
+              id: 'release',
+              name: 'pls release',
+              run: `pls release ${repo}`,
               env: { GITHUB_TOKEN: token },
-            }]
-            : []),
+            },
         ],
       },
       {

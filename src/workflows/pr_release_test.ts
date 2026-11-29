@@ -752,3 +752,157 @@ Deno.test('releaseWorkflow writes the CHANGELOG.md entry into the release', asyn
     );
   });
 });
+
+Deno.test('releaseWorkflow with a publish step', async (t) => {
+  const prev = {
+    name: 'v1.0.0',
+    rev: 'prev-rev',
+    message: 'Release v1.0.0',
+    isPlsRelease: true,
+    metadata: { version: '1.0.0', from: '0.0.0', type: 'minor' as const },
+  };
+  const tagged = {
+    name: 'v1.1.0',
+    rev: 'head-rev',
+    message:
+      'Release v1.1.0\n\n---pls-release---\nversion: 1.1.0\nfrom: 1.0.0\ntype: minor\n---pls-release---',
+    isPlsRelease: true,
+    metadata: { version: '1.1.0', from: '1.0.0', type: 'minor' as const },
+  };
+
+  await t.step('publishes after the tag and before the GitHub Release', async () => {
+    const order: string[] = [];
+    const host = createMockHost({
+      getTag: (name) => Promise.resolve(name === 'v1.0.0' ? prev : null),
+      createTag: () => {
+        order.push('tag');
+        return Promise.resolve();
+      },
+      createRelease: () => {
+        order.push('release');
+        return Promise.resolve('https://github.com/test/releases/v1.1.0');
+      },
+    });
+
+    const result = await releaseWorkflow(createMockRepo(atReleaseCommit('1.1.0', '1.0.0')), host, {
+      publish: (release) => {
+        order.push(`publish ${release.version} ${release.tag}`);
+        return Promise.resolve();
+      },
+    });
+
+    assertEquals(order, ['tag', 'publish 1.1.0 v1.1.0', 'release']);
+    assertEquals(result.released, true);
+    assertEquals(result.published, true);
+  });
+
+  await t.step('a failed publish leaves the tag without its release', async () => {
+    let releaseCreated = false;
+    const host = createMockHost({
+      getTag: (name) => Promise.resolve(name === 'v1.0.0' ? prev : null),
+      createRelease: () => {
+        releaseCreated = true;
+        return Promise.resolve('');
+      },
+    });
+
+    const error = await assertRejects(
+      () =>
+        releaseWorkflow(createMockRepo(atReleaseCommit('1.1.0', '1.0.0')), host, {
+          publish: () =>
+            Promise.reject(new PlsError('exited with code 1', 'PUBLISH_COMMAND_FAILED')),
+        }),
+      PlsError,
+    );
+
+    assertEquals(error.code, 'PUBLISH_FAILED');
+    assertStringIncludes(error.message, 'Tag v1.1.0 exists, but publishing it failed');
+    assertStringIncludes(error.message, 'run "pls release" again');
+    assertEquals(releaseCreated, false);
+  });
+
+  await t.step('the next run publishes a tag that has no release yet', async () => {
+    let published = 0;
+    const host = createMockHost({
+      getTag: (name) =>
+        Promise.resolve(name === 'v1.0.0' ? prev : name === 'v1.1.0' ? tagged : null),
+      createRelease: () => Promise.resolve('https://github.com/test/releases/v1.1.0'),
+    });
+
+    const result = await releaseWorkflow(createMockRepo(atReleaseCommit('1.1.0', '1.0.0')), host, {
+      publish: () => {
+        published++;
+        return Promise.resolve();
+      },
+    });
+
+    assertEquals(published, 1);
+    assertEquals(result.alreadyExists, true);
+    assertEquals(result.published, true);
+    assertEquals(result.url, 'https://github.com/test/releases/v1.1.0');
+  });
+
+  await t.step('a complete release is not published again', async () => {
+    let published = 0;
+    const host = createMockHost({
+      getTag: (name) =>
+        Promise.resolve(name === 'v1.0.0' ? prev : name === 'v1.1.0' ? tagged : null),
+      getReleaseUrl: () => Promise.resolve('https://github.com/test/releases/v1.1.0'),
+    });
+
+    const result = await releaseWorkflow(createMockRepo(atReleaseCommit('1.1.0', '1.0.0')), host, {
+      publish: () => {
+        published++;
+        return Promise.resolve();
+      },
+    });
+
+    assertEquals(published, 0);
+    assertEquals(result.published, false);
+  });
+
+  await t.step('does not publish the version a project had when it adopted pls', async () => {
+    let published = 0;
+    let releaseCreated = false;
+    const repo = createMockRepo({
+      ...atReleaseCommit('1.0.0', '1.0.0'),
+      getCommitMessage: () => Promise.resolve('chore: initialize pls'),
+    });
+    const host = createMockHost({
+      createRelease: () => {
+        releaseCreated = true;
+        return Promise.resolve('https://github.com/test/releases/v1.0.0');
+      },
+    });
+
+    const result = await releaseWorkflow(repo, host, {
+      publish: () => {
+        published++;
+        return Promise.resolve();
+      },
+    });
+
+    assertEquals(published, 0);
+    assertEquals(result.published, false);
+    assertEquals(releaseCreated, true);
+  });
+
+  await t.step('says that the next run publishes again when the release then fails', async () => {
+    const host = createMockHost({
+      getTag: (name) => Promise.resolve(name === 'v1.0.0' ? prev : null),
+      createRelease: () => Promise.reject(new PlsError('may not', 'GITHUB_FORBIDDEN')),
+    });
+
+    const error = await assertRejects(
+      () =>
+        releaseWorkflow(createMockRepo(atReleaseCommit('1.1.0', '1.0.0')), host, {
+          publish: () => Promise.resolve(),
+        }),
+      PlsError,
+    );
+
+    assertEquals(error.code, 'RELEASE_CREATE_FAILED');
+    assertEquals(error.details?.published, true);
+    assertStringIncludes(error.message, 'has to accept a version that is already published');
+  });
+});
