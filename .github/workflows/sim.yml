@@ -1,9 +1,14 @@
 name: Simulation
 
 # Runs every release scenario in sim/ against pls (built from this commit),
-# release-please, changesets and semantic-release, one job per tool, and
-# publishes one report on the run's summary page and as an artifact. The report
-# is not committed: the latest run on main is the current state.
+# release-please, changesets, semantic-release, tagpr and knope, one job per
+# tool, and publishes one report on the run's summary page and as an artifact.
+# The report is not committed: the latest run on main is the current state.
+#
+# Each tool is installed by its adapter (sim/tools/*.ts) at a pinned version:
+# npm packages and actions at exact versions, tagpr from its release archive
+# checked against a pinned SHA-256, knope with `cargo install --locked`, which
+# checks every crate against the registry's checksums.
 
 permissions:
   contents: read
@@ -43,7 +48,7 @@ jobs:
       # One tool breaking must not hide the results of the others.
       fail-fast: false
       matrix:
-        tool: [pls, release-please, changesets, semantic-release]
+        tool: [pls, release-please, changesets, semantic-release, tagpr, knope]
     steps:
       - uses: actions/checkout@v7
 
@@ -52,13 +57,20 @@ jobs:
           deno-version: v2.9.x
           cache: true
 
-      # The other tools are Node programs. 22 is the version their verdicts were established on.
+      # release-please, changesets and semantic-release are Node programs. 22 is the version
+      # their verdicts were established on.
       - uses: actions/setup-node@v6
         with:
           node-version: '22'
           package-manager-cache: false
 
-      # Tool installation (npm packages, action checkout).
+      # knope is built from crates.io with the runner image's Rust toolchain (edition 2024
+      # needs Rust 1.85 or later). It takes about three minutes; the cache below keeps it.
+      - name: Show the Rust toolchain
+        if: ${{ matrix.tool == 'knope' }}
+        run: cargo --version
+
+      # Tool installation (npm packages, action checkout, tagpr archive, knope build).
       - uses: actions/cache@v6
         with:
           path: sim/.cache
@@ -108,7 +120,7 @@ jobs:
       - name: Build the report
         run: |
           inputs=()
-          for tool in pls release-please changesets semantic-release; do
+          for tool in pls release-please changesets semantic-release tagpr knope; do
             file="results/simulation-$tool/results.json"
             if [ -f "$file" ]; then
               inputs+=(--in "$file")

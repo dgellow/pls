@@ -14,13 +14,14 @@ deno run -A sim/spec/conformance.ts             # check the simulated API agains
 ```
 
 Requirements: `git` (with `git http-backend`), `deno`, `bash`, `node` and `npm` for the Node-based
-tools, `jq` and `curl` for workflow steps. Tools are installed into `sim/.cache/` on first use.
+tools, `cargo` (Rust 1.85 or later) to build knope, `jq` and `curl` for workflow steps. Tools are
+installed into `sim/.cache/` on first use.
 
 ## Report
 
 The report (verdict matrix, observations, detail of every failure) is built by the `Simulation`
 workflow (`.github/workflows/sim.yml`) on every push to `main` and on every pull request that
-changes `src/` or `sim/`. Each tool runs in its own job, in parallel; a final job merges the four
+changes `src/` or `sim/`. Each tool runs in its own job, in parallel; a final job merges the six
 results. The report is on the run's summary page and in the `simulation-report` artifact. The
 `simulation-<tool>` artifacts hold each tool's `results.json` and per-scenario logs. The report is
 not committed: the latest run on `main` is the current state.
@@ -155,10 +156,13 @@ exits with status 3. `World.create` closes its server when a tool cannot be adop
 | release-please   | `googleapis/release-please-action` v5.0.0, manifest mode                 |
 | changesets       | `@changesets/cli` 3.0.3 with `changesets/action` v2.1.2, private package |
 | semantic-release | 25.0.9 with the changelog, git and github plugins                        |
+| tagpr            | v1.22.0 release archive, workflow from its README, `.tagpr` committed    |
+| knope            | 0.24.0 built with `cargo install --locked`, "preview releases" recipe    |
 
 Each adapter (`sim/tools/*.ts`) states how a project adopts the tool, the workflows its
-documentation prescribes, how a change is marked (commit message or change file), and how a
-maintainer overrides the version.
+documentation prescribes, how a change is marked (commit message, change file or pull request
+label), and how a maintainer overrides the version. A change that is marked only by a label (tagpr)
+lands through a squash-merged pull request unless a scenario asks for a push.
 
 To add a tool, implement `Tool` from `sim/tools/tool.ts` and add it to `sim/tools/mod.ts`. To add a
 scenario, add a `Scenario` to a file in `sim/scenarios/` and list it in `mod.ts`.

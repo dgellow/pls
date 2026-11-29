@@ -4,7 +4,7 @@
  *   deno run -A sim/report.ts [--in sim/out/results.json] [--out sim/out/report.md]
  *
  * --in can be given several times: the results are merged in that order. CI
- * runs each tool in its own job and builds one report from the four results.
+ * runs each tool in its own job and builds one report from their results.
  */
 
 import { parseArgs } from '@std/cli/parse-args';
