@@ -54,6 +54,96 @@ function decodeBase64Text(encoded: string, path: string): string {
   }
 }
 
+/**
+ * The error for a request GitHub refused. The code tells the kinds of refusal
+ * apart by status and headers, never by GitHub's wording; the message says
+ * what to do. `status`, the request and GitHub's own message are in the
+ * details.
+ */
+function apiError(method: string, path: string, response: Response, body: string): PlsError {
+  const { status } = response;
+  const githubMessage = errorMessageOf(body);
+  const request = `${method} ${path}`;
+  const said = githubMessage ? `: ${githubMessage}` : '';
+  const details = { status, method, path, message: githubMessage, body };
+
+  // GitHub's documented signals: no requests left in the window, or a
+  // Retry-After header (secondary rate limits).
+  const remaining = response.headers.get('x-ratelimit-remaining');
+  const retryAfter = response.headers.get('retry-after');
+  if ((status === 403 || status === 429) && (remaining === '0' || retryAfter !== null)) {
+    const reset = Number(response.headers.get('x-ratelimit-reset'));
+    const resetAt = Number.isFinite(reset) && reset > 0 ? new Date(reset * 1000) : null;
+    const wait = retryAfter !== null
+      ? `${retryAfter} s`
+      : resetAt
+      ? `until ${resetAt.toISOString()}`
+      : 'a minute';
+    return new PlsError(
+      `GitHub's API rate limit is used up (${status}) for ${request}${said}\n` +
+        `Wait ${wait}, then run the command again.`,
+      'GITHUB_RATE_LIMITED',
+      { ...details, retryAfter, resetAt: resetAt?.toISOString() ?? null },
+    );
+  }
+
+  if (status === 401) {
+    return new PlsError(
+      `GitHub did not accept the token (401) for ${request}${said}\n` +
+        `The token is invalid or has expired. Set GITHUB_TOKEN to a valid token, or pass --token.`,
+      'GITHUB_UNAUTHORIZED',
+      details,
+    );
+  }
+
+  if (status === 403) {
+    const pullRequest = method === 'POST' && path.endsWith('/pulls')
+      ? `\nFor the release PR in GitHub Actions, also turn on "Allow GitHub Actions to create ` +
+        `and approve pull requests" in the repository's Actions settings.`
+      : '';
+    return new PlsError(
+      `The token may not do ${request} (403)${said}\n` +
+        `pls needs write access to the repository's contents and pull requests. In GitHub ` +
+        `Actions, give the job "permissions: contents: write, pull-requests: write". A GitHub ` +
+        `App needs the Contents and Pull requests permissions with write access, accepted on ` +
+        `its installation.${pullRequest}`,
+      'GITHUB_FORBIDDEN',
+      details,
+    );
+  }
+
+  if (status === 404) {
+    return new PlsError(
+      `GitHub found nothing at ${request} (404)${said}\n` +
+        `Check the repository (--owner, --repo) and that the token can see it: GitHub answers ` +
+        `404 also for a repository the token has no access to.`,
+      'GITHUB_NOT_FOUND',
+      details,
+    );
+  }
+
+  return new PlsError(
+    `GitHub API error: ${status} ${response.statusText} for ${request}${said}`,
+    'GITHUB_API_ERROR',
+    details,
+  );
+}
+
+/** GitHub's `message` from an error body, or the start of a body that is not JSON. */
+function errorMessageOf(body: string): string | null {
+  try {
+    const parsed: unknown = JSON.parse(body);
+    if (typeof parsed === 'object' && parsed !== null && 'message' in parsed) {
+      const { message } = parsed;
+      if (typeof message === 'string' && message) return message;
+    }
+  } catch {
+    // Not JSON: an HTML error page or plain text.
+  }
+  const text = body.trim();
+  return text ? text.slice(0, 300) : null;
+}
+
 const DEFAULT_API_URL = 'https://api.github.com';
 const DEFAULT_WEB_URL = 'https://github.com';
 
@@ -235,11 +325,7 @@ export class GitHub implements CodeHost {
     }
 
     if (!response.ok) {
-      throw new PlsError(
-        `GitHub API error: ${response.status} ${response.statusText}\n${text}`,
-        'GITHUB_API_ERROR',
-        { status: response.status, body: text },
-      );
+      throw apiError(method, path, response, text);
     }
 
     if (response.status === 204 || text === '') {
