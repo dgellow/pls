@@ -188,6 +188,30 @@ Configure during init or add to `.pls/versions.json`:
 }
 ```
 
+## Workspaces
+
+A workspace is released in lockstep: one version for the whole repository. Every release gives each
+member the new version, in its `deno.json` and `package.json` (whichever it has), the same way as
+the manifests at the root.
+
+pls reads the members from the root manifests:
+
+```jsonc
+// deno.json (or "workspace": { "members": [...] })
+{ "workspace": ["./packages/core", "./packages/cli"] }
+
+// package.json (or "workspaces": { "packages": [...] })
+{ "workspaces": ["packages/*"] }
+```
+
+An entry is a member directory, or `<dir>/*` for every directory directly inside `<dir>`. A
+directory that `<dir>/*` matches and that has neither manifest is skipped; a member listed by name
+must have one. Other patterns (`**`, `?`, `[...]`, `{...}`, `!` negations) stop the release: list
+the members by name, or use `<dir>/*`.
+
+The version stays under `"."` in `.pls/versions.json`. Entries for members, which earlier versions
+of pls wrote, get the new version too.
+
 ## JSON Output
 
 All commands support `--json-output <path>` to write structured results to a file:
