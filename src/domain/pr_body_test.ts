@@ -23,6 +23,7 @@ const makeCommit = (type: CommitType | null, description: string): Commit => ({
   scope: null,
   description,
   breaking: false,
+  breakingNotes: [],
   body: null,
   merge: false,
 });
@@ -303,9 +304,9 @@ Deno.test('generatePRBody', async (t) => {
       to: '1.1.0',
       type: 'minor',
       commits: Array.from(
-        { length: 401 },
+        { length: 1200 },
         (_, i) => ({
-          ...makeCommit('feat', `add capability ${i} ${'x'.repeat(150)}`),
+          ...makeCommit('feat', `add capability ${i} ${'x'.repeat(50)}`),
           rev: `r${i}`,
         }),
       ),
@@ -317,15 +318,15 @@ Deno.test('generatePRBody', async (t) => {
     const shown = body.split('\n').filter((line) => line.startsWith('- add capability')).length;
     assertStringIncludes(
       body,
-      `_The list stops here: a longer pull request description is not accepted. ${401 - shown} ` +
-        'more changes; all 401 are in ' +
+      `_The list stops here: a longer pull request description is not accepted. ${1200 - shown} ` +
+        'more changes; all 1200 are in ' +
         '[CHANGELOG.md in this pull request](https://host.test/blob/rel/CHANGELOG.md)._ ' +
         '<!-- pls:changelog:rel -->',
     );
     // Whole entries, in order: the last one shown is complete and the next is absent.
     assertStringIncludes(
       body,
-      `- add capability ${shown - 1} ${'x'.repeat(150)} (r${shown - 1})\n\n_`,
+      `- add capability ${shown - 1} ${'x'.repeat(50)} (r${shown - 1})\n\n_`,
     );
     assertEquals(body.includes(`add capability ${shown} `), false);
   });
@@ -361,6 +362,24 @@ Deno.test('generatePRBody', async (t) => {
 
     assertStringIncludes(body, '1 more change; all 1 are in CHANGELOG.md in this pull request._');
     assertEquals(body.includes('pls:changelog'), false);
+  });
+
+  await t.step('shows the BREAKING CHANGE description of a breaking entry', () => {
+    const bump: VersionBump = {
+      from: '1.0.0',
+      to: '2.0.0',
+      type: 'major',
+      commits: [{
+        ...makeCommit('fix', 'refuse a taken tag'),
+        rev: 'r1',
+        breaking: true,
+        breakingNotes: ['`pls release` fails when the tag exists.'],
+      }],
+    };
+    assertStringIncludes(
+      generatePRBody(bump, format),
+      '- refuse a taken tag (r1)\n\n  `pls release` fails when the tag exists.',
+    );
   });
 
   await t.step('has no note when every commit has a type', () => {
@@ -413,8 +432,8 @@ Deno.test('updatePRBody', async (t) => {
       to: '1.1.0',
       type: 'minor',
       commits: Array.from(
-        { length: 450 },
-        (_, i) => ({ ...makeCommit('feat', `add ${i} ${'x'.repeat(150)}`), rev: `r${i}` }),
+        { length: 1200 },
+        (_, i) => ({ ...makeCommit('feat', `add ${i} ${'x'.repeat(50)}`), rev: `r${i}` }),
       ),
     };
     const body = generatePRBody(bump, format, null, 'old-rev').replace(

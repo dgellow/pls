@@ -71,6 +71,7 @@ function releasePRFixture(): {
     scope: null,
     description: 'add export command',
     breaking: false,
+    breakingNotes: [],
     body: null,
     merge: false,
   };

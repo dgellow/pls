@@ -15,6 +15,7 @@ const makeCommit = (
   scope: null,
   description: 'message',
   breaking,
+  breakingNotes: [],
   body: null,
   merge: false,
 });

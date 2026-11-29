@@ -92,6 +92,7 @@ function makeCommit(type: CommitType | null, description: string): Commit {
     scope: null,
     description,
     breaking: false,
+    breakingNotes: [],
     body: null,
     merge: false,
   };

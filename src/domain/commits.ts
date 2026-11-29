@@ -31,7 +31,34 @@ const HEADER_REGEX = /^(\w+)(?:\(([^)]+)\))?(!)?: (.+)$/;
 // at the start of a line, then a colon, a space and the description.
 // BREAKING-CHANGE is a synonym of BREAKING CHANGE. The words inside a sentence
 // are prose and declare nothing.
-const BREAKING_FOOTER_REGEX = /^BREAKING[ -]CHANGE: \S/m;
+const BREAKING_FOOTER_REGEX = /^BREAKING[ -]CHANGE: (?=\S)/;
+
+// A line that starts another footer or trailer: "Token: value".
+const TRAILER_LINE_REGEX = /^[A-Za-z0-9][A-Za-z0-9-]*: \S/;
+
+/**
+ * The descriptions of the BREAKING CHANGE footers in a commit body. A
+ * description is the text after the token and the lines that follow it, up
+ * to a blank line, the next footer or trailer line, or the end. Conventional
+ * Commits lets a footer run on to the next footer token; ending it at a blank
+ * line as well keeps a paragraph that follows the footer ("Fixes SAM-54")
+ * out of it.
+ */
+export function parseBreakingNotes(body: string): string[] {
+  const notes: string[][] = [];
+  let current: string[] | null = null;
+  for (const line of body.split('\n')) {
+    if (BREAKING_FOOTER_REGEX.test(line)) {
+      current = [line.replace(BREAKING_FOOTER_REGEX, '').trim()];
+      notes.push(current);
+    } else if (current && line.trim() !== '' && !TRAILER_LINE_REGEX.test(line)) {
+      current.push(line.trim());
+    } else {
+      current = null;
+    }
+  }
+  return notes.map((lines) => lines.join('\n'));
+}
 
 function asCommitType(word: string): CommitType | null {
   const type = word.toLowerCase();
@@ -56,9 +83,8 @@ export function parseCommitMessage(
   const header = lines[0]?.trim();
   if (!header) return null;
 
-  const fullBody = lines.slice(1).join('\n').trim();
-  const breakingFooter = BREAKING_FOOTER_REGEX.test(fullBody);
-  const body = fullBody || null;
+  const body = lines.slice(1).join('\n').trim() || null;
+  const breakingNotes = body ? parseBreakingNotes(body) : [];
 
   const match = header.match(HEADER_REGEX);
   const type = match ? asCommitType(match[1]) : null;
@@ -70,7 +96,8 @@ export function parseCommitMessage(
       type: null,
       scope: null,
       description: header,
-      breaking: bang || breakingFooter,
+      breaking: bang || breakingNotes.length > 0,
+      breakingNotes,
       body,
       merge: false,
     };
@@ -83,7 +110,8 @@ export function parseCommitMessage(
     type,
     scope: scope || null,
     description,
-    breaking: bang || breakingFooter,
+    breaking: bang || breakingNotes.length > 0,
+    breakingNotes,
     body,
     merge: false,
   };

@@ -11,6 +11,7 @@
 import type { Commit, CommitType, VersionBump } from './types.ts';
 import type { RevisionId } from './vcs.ts';
 import { groupByType } from './commits.ts';
+import { hardWrappedParagraph } from '../lib/markdown.ts';
 
 /** Section headings for commit types */
 const TYPE_LABELS: Record<CommitType, string> = {
@@ -55,6 +56,11 @@ export type CommitReference = (rev: RevisionId) => string;
 
 /**
  * Format a single commit for changelog.
+ *
+ * In the breaking changes section, the descriptions of the commit's BREAKING
+ * CHANGE footers follow as paragraphs of the entry. All text is hard-wrapped
+ * (lib/markdown.ts), so that a project's formatter leaves CHANGELOG.md as pls
+ * wrote it.
  * @param inBreakingSection Whether this is shown in the dedicated breaking changes section
  */
 function formatCommit(
@@ -66,7 +72,13 @@ function formatCommit(
   // Only show breaking prefix if not already in breaking section
   const breaking = commit.breaking && !inBreakingSection ? '⚠️ BREAKING: ' : '';
   const ref = reference ? ` (${reference(commit.rev)})` : '';
-  return `- ${breaking}${scope}${commit.description}${ref}`;
+  // A subject longer than a formatter's line width is hard-wrapped as well.
+  const item = `- ${
+    hardWrappedParagraph(`${breaking}${scope}${commit.description}`, '  ').slice(2)
+  }`;
+
+  const notes = inBreakingSection ? commit.breakingNotes : [];
+  return [`${item}${ref}`, ...notes.map((note) => hardWrappedParagraph(note, '  '))].join('\n\n');
 }
 
 /** One section of a changelog entry: its heading and its lines, one per commit. */
@@ -108,10 +120,17 @@ export function changelogSections(
   return sections;
 }
 
-/** Markdown of changelog sections, without the version heading. */
+/**
+ * Markdown of changelog sections, without the version heading. A section
+ * with an entry of several paragraphs separates all its entries with a blank
+ * line, as formatters do for such a list (Prettier adds the lines otherwise).
+ */
 export function renderChangelogSections(sections: ChangelogSection[]): string {
   return sections
-    .map((section) => `### ${section.heading}\n\n${section.entries.join('\n')}`)
+    .map((section) => {
+      const loose = section.entries.some((entry) => entry.includes('\n\n'));
+      return `### ${section.heading}\n\n${section.entries.join(loose ? '\n\n' : '\n')}`;
+    })
     .join('\n\n');
 }
 
