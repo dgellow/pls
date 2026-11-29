@@ -129,6 +129,9 @@ Known limits of that check:
   REST commit list orders a branch by commit date, like `git rev-list`, also with a merged branch
   whose commits are older. The simulator orders GraphQL history the same way.
 - Webhook payloads delivered to workflows carry the fields tools read, not the full schemas.
+- Creating and listing pull requests take a branch as `name` or as `refs/heads/name`. The
+  description does not say so. It is inferred from knope, whose documented release recipe sends the
+  full ref to create and find its pull request.
 
 ## Verdicts
 
