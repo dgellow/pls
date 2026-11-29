@@ -334,6 +334,74 @@ Deno.test('releaseWorkflow', async (t) => {
     assertEquals(createReleaseCalled, false);
   });
 
+  // Another run creates the tag between this run's lookup and its createTag.
+  const concurrentRun = (racedRev: string | null, failure: PlsError) => {
+    let created = false;
+    const prev = {
+      name: 'v1.0.0',
+      rev: 'prev-rev',
+      message: 'Release v1.0.0',
+      isPlsRelease: true,
+      metadata: { version: '1.0.0', from: '0.0.0', type: 'minor' as const },
+    };
+    return {
+      getTag: (name: string) => {
+        if (name === 'v1.0.0') return Promise.resolve(prev);
+        if (name === 'v1.1.0' && created && racedRev) {
+          return Promise.resolve({
+            name,
+            rev: racedRev,
+            message: 'Release v1.1.0',
+            isPlsRelease: true,
+            metadata: { version: '1.1.0', from: '1.0.0', type: 'minor' as const },
+          });
+        }
+        return Promise.resolve(null);
+      },
+      createTag: () => {
+        created = true;
+        throw failure;
+      },
+    };
+  };
+
+  await t.step('a tag another run creates at the same commit is not an error', async () => {
+    const repo = createMockRepo({
+      ...atReleaseCommit('1.1.0', '1.0.0'),
+      getCommitsSince: () => Promise.resolve([makeCommit('feat', 'new feature')]),
+    });
+    // The error's wording plays no part: only the tag that exists afterwards.
+    const host = createMockHost({
+      ...concurrentRun('head-rev', new PlsError('worded otherwise', 'GITHUB_API_ERROR')),
+      createRelease: () => Promise.resolve('https://github.com/test/releases/v1.1.0'),
+    });
+
+    const result = await releaseWorkflow(repo, host);
+
+    assertEquals(result.alreadyExists, true);
+    assertEquals(result.url, 'https://github.com/test/releases/v1.1.0');
+  });
+
+  await t.step('a tag another run creates at another commit stops the release', async () => {
+    const repo = createMockRepo(atReleaseCommit('1.1.0', '1.0.0'));
+    const host = createMockHost(
+      concurrentRun('other-rev', new PlsError('Reference already exists', 'GITHUB_API_ERROR')),
+    );
+
+    const error = await assertRejects(() => releaseWorkflow(repo, host), PlsError);
+    assertEquals(error.code, 'TAG_ON_OTHER_COMMIT');
+    assertStringIncludes(error.message, 'git push origin :refs/tags/v1.1.0');
+  });
+
+  await t.step('a failed tag creation with no tag afterwards is the failure', async () => {
+    const repo = createMockRepo(atReleaseCommit('1.1.0', '1.0.0'));
+    const forbidden = new PlsError('may not', 'GITHUB_FORBIDDEN', { status: 403 });
+    const host = createMockHost(concurrentRun(null, forbidden));
+
+    const error = await assertRejects(() => releaseWorkflow(repo, host), PlsError);
+    assertEquals(error, forbidden);
+  });
+
   await t.step('creates release after concurrent tag creation', async () => {
     let createReleaseCalled = false;
 
@@ -343,21 +411,10 @@ Deno.test('releaseWorkflow', async (t) => {
     });
 
     const host = createMockHost({
-      getTag: (name) => {
-        if (name === 'v1.0.0') {
-          return Promise.resolve({
-            name: 'v1.0.0',
-            rev: 'prev-rev',
-            message: 'Release v1.0.0',
-            isPlsRelease: true,
-            metadata: { version: '1.0.0', from: '0.0.0', type: 'minor' as const },
-          });
-        }
-        return Promise.resolve(null);
-      },
-      createTag: () => {
-        throw new PlsError('Reference already exists', 'GITHUB_API_ERROR', { status: 422 });
-      },
+      ...concurrentRun(
+        'head-rev',
+        new PlsError('Reference already exists', 'GITHUB_API_ERROR', { status: 422 }),
+      ),
       createRelease: () => {
         createReleaseCalled = true;
         return Promise.resolve('https://github.com/test/releases/v1.1.0');
