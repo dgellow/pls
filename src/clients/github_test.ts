@@ -283,6 +283,80 @@ Deno.test('GitHub requests have a time limit', async (t) => {
   });
 });
 
+Deno.test('GitHub errors are told apart by status and headers', async (t) => {
+  const refuse = (status: number, headers: Record<string, string> = {}) => () =>
+    new Response(JSON.stringify({ message: 'Resource not accessible by integration' }), {
+      status,
+      headers: { 'Content-Type': 'application/json', ...headers },
+    });
+  const failure = async (handler: Handler, call: (github: GitHub) => Promise<unknown>) => {
+    let caught: PlsError | null = null;
+    await withApi(handler, async (github) => {
+      caught = await assertRejects(() => call(github), PlsError);
+    });
+    return caught!;
+  };
+  const getPR = (github: GitHub) => github.getPR(7);
+
+  await t.step('401: the token is not accepted', async () => {
+    const error = await failure(refuse(401), getPR);
+    assertEquals(error.code, 'GITHUB_UNAUTHORIZED');
+    assertEquals(error.details?.status, 401);
+    assertEquals(error.message.includes('GET /repos/acme/widget/pulls/7'), true, error.message);
+    assertEquals(error.message.includes('Set GITHUB_TOKEN'), true, error.message);
+  });
+
+  await t.step("403: the token may not, with GitHub's message and the permissions", async () => {
+    const error = await failure(refuse(403), getPR);
+    assertEquals(error.code, 'GITHUB_FORBIDDEN');
+    assertEquals(error.details?.message, 'Resource not accessible by integration');
+    assertEquals(error.message.includes('Resource not accessible by integration'), true);
+    assertEquals(error.message.includes('contents: write, pull-requests: write'), true);
+    assertEquals(error.message.includes('Allow GitHub Actions to create'), false);
+  });
+
+  await t.step('403 on creating the PR also names the Actions setting', async () => {
+    const error = await failure(
+      refuse(403),
+      (github) => github.createPR({ title: 't', body: 'b', head: 'pls-release', base: 'main' }),
+    );
+    assertEquals(error.code, 'GITHUB_FORBIDDEN');
+    assertEquals(error.message.includes('Allow GitHub Actions to create'), true, error.message);
+  });
+
+  await t.step('403 with no requests left is the rate limit, with its reset time', async () => {
+    const error = await failure(
+      refuse(403, { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '1798545600' }),
+      getPR,
+    );
+    assertEquals(error.code, 'GITHUB_RATE_LIMITED');
+    assertEquals(error.details?.resetAt, '2026-12-29T12:00:00.000Z');
+    assertEquals(error.message.includes('until 2026-12-29T12:00:00.000Z'), true, error.message);
+  });
+
+  await t.step('429 with Retry-After is the rate limit', async () => {
+    const error = await failure(refuse(429, { 'retry-after': '60' }), getPR);
+    assertEquals(error.code, 'GITHUB_RATE_LIMITED');
+    assertEquals(error.message.includes('Wait 60 s'), true, error.message);
+  });
+
+  await t.step('404 names the request and that a hidden repository answers so too', async () => {
+    const error = await failure(refuse(404), getPR);
+    assertEquals(error.code, 'GITHUB_NOT_FOUND');
+    assertEquals(error.message.includes('no access to'), true, error.message);
+  });
+
+  await t.step("another status keeps the general code and GitHub's message", async () => {
+    const error = await failure(
+      () => new Response('<html>bad gateway</html>', { status: 502, statusText: 'Bad Gateway' }),
+      getPR,
+    );
+    assertEquals(error.code, 'GITHUB_API_ERROR');
+    assertEquals(error.details?.status, 502);
+    assertEquals(error.message.includes('<html>bad gateway</html>'), true, error.message);
+  });
+});
+
 Deno.test('GitHub client: the API URL and the repository names are checked up front', async (t) => {
   const client = (apiUrl: string | undefined, owner = 'acme', repo = 'widget') =>
     new GitHub({ owner, repo, token: 't', apiUrl });
