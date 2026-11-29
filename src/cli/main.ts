@@ -234,6 +234,23 @@ if (import.meta.main) {
     } else {
       output.error('Unexpected error', String(error));
     }
+    await writeFailure(error);
     runtime.exit(1);
+  }
+}
+
+/**
+ * Write the failure to the --json-output file, if the command was given one.
+ * The path is read from the arguments again: the command may have failed
+ * before or while it read them.
+ */
+async function writeFailure(error: unknown): Promise<void> {
+  const path = parseArgs(runtime.args(), { string: ['json-output'] })['json-output'];
+  if (!path) return;
+  if (error instanceof PlsError && error.code === 'JSON_OUTPUT_FAILED') return;
+  try {
+    await output.writeJsonOutput(path, output.jsonError(error));
+  } catch (writeError) {
+    output.warn(writeError instanceof Error ? writeError.message : String(writeError));
   }
 }

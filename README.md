@@ -197,6 +197,26 @@ The JSON includes all workflow data, including URLs when available:
 }
 ```
 
+When the command fails, it exits with code 1 and the file holds the error instead:
+
+```json
+{
+  "error": {
+    "code": "GITHUB_FORBIDDEN",
+    "message": "The token may not do POST /repos/owner/repo/pulls (403): Resource not accessible by integration\n…",
+    "details": {
+      "status": 403,
+      "method": "POST",
+      "path": "/repos/owner/repo/pulls",
+      "message": "Resource not accessible by integration",
+      "body": "…"
+    }
+  }
+}
+```
+
+`code` names the kind of failure and does not change with the wording of `message`.
+
 Human-readable output still goes to stdout.
 
 ## What It Does

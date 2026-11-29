@@ -172,6 +172,24 @@ Deno.test('cli: --json-output', async (t) => {
       );
       assertEquals(result.stderr.includes('The command itself has finished'), true, result.stderr);
     });
+
+    await t.step('a failed command writes its error code to the file', async () => {
+      await Deno.writeTextFile(`${dir}/package.json`, '{ broken');
+      const result = await pls(dir, ['--json-output', 'failed.json']);
+      assertEquals(result.code, 1, result.stdout);
+      const written = JSON.parse(await Deno.readTextFile(`${dir}/failed.json`));
+      assertEquals(written.error.code, 'MANIFEST_INVALID');
+      assertEquals(written.error.details.path, 'package.json');
+      assertEquals(written.error.message.startsWith('package.json is not valid JSON'), true);
+      await run(dir, ['git', 'checkout', '--', 'package.json']);
+    });
+
+    await t.step('also when the arguments are refused', async () => {
+      const result = await pls(dir, ['prep', '--bogus', '--json-output=refused.json']);
+      assertEquals(result.code, 1, result.stdout);
+      const written = JSON.parse(await Deno.readTextFile(`${dir}/refused.json`));
+      assertEquals(written.error.code, 'UNKNOWN_OPTION');
+    });
   } finally {
     await cleanup();
   }
