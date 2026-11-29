@@ -407,7 +407,7 @@ This PR was automatically created by pls. The changes below are the \`CHANGELOG.
 ${untypedCommitsNote(bump)}${changelog}
 
 ---
-*Merging this PR will create a GitHub release and tag.*
+*Merging this PR creates the tag and the release.*
 
 <details>
 <summary>Version Selection</summary>
