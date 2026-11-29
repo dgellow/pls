@@ -130,7 +130,10 @@ export class GitHubSim {
   caFile = '';
   /** Remaining requests per token value. Absent means unlimited. */
   rateRemaining = new Map<string, number>();
-  /** When set, every workflow run's GITHUB_TOKEN gets this many API requests. */
+  /**
+   * When set, every token a workflow run uses (its GITHUB_TOKEN, its copy of a PAT secret)
+   * gets this many API requests.
+   */
   rateBudgetPerRun: number | null = null;
 
   constructor(root: string) {
@@ -371,7 +374,7 @@ export class GitHubSim {
     const headers: Record<string, string> = {};
     if (token && !isGit) {
       if (
-        token.kind === 'actions' && this.rateBudgetPerRun !== null &&
+        token.runId !== undefined && this.rateBudgetPerRun !== null &&
         !this.rateRemaining.has(token.value)
       ) {
         this.rateRemaining.set(token.value, this.rateBudgetPerRun);

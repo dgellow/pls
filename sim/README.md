@@ -65,7 +65,9 @@ faults above apply to these connections too.
 **GitHub Actions** (`sim/actions/runner.ts`). Workflows run as subprocesses in a fresh workspace:
 
 - Events caused by `GITHUB_TOKEN` start no workflows; pull requests it opens wait for approval.
-- Each run has its own `GITHUB_TOKEN`, which stops working when the run ends.
+- Each run has its own `GITHUB_TOKEN`, which stops working when the run ends. A personal access
+  token in the run's secrets is handed to it as a copy that is bound to the run: it is the same
+  token in every respect GitHub checks, and calls made with it are counted as the run's.
 - Checkout follows actions/checkout: depth 1 and no tags by default, the event commit even when the
   branch has moved, the merge ref for pull request events.
 - No git identity is configured. `[skip ci]` is honoured.

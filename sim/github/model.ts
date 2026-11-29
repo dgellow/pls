@@ -27,7 +27,7 @@ export interface Token {
   kind: TokenKind;
   actor: User;
   permissions: Record<string, Permission>;
-  /** Workflow run this token was minted for (actions tokens). */
+  /** Workflow run this token was minted for: its GITHUB_TOKEN, or its copy of a PAT secret. */
   runId?: string;
   revoked?: boolean;
 }
