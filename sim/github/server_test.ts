@@ -426,3 +426,25 @@ Deno.test('sim: a run for a merged pull request checks out the merge commit', as
     await f.close();
   }
 });
+
+Deno.test('sim: the pull request API takes a branch as refs/heads/<name> too', async () => {
+  const f = await fixture();
+  try {
+    await f.git(
+      'git checkout -q -b release && echo r > r.txt && git add -A && ' +
+        "git commit -qm 'chore: release' && git push -q origin release && git checkout -q main",
+    );
+    const created = await f.api('POST', '/repos/acme/widget/pulls', {
+      title: 'Release',
+      head: 'refs/heads/release',
+      base: 'refs/heads/main',
+    });
+    assertEquals(created.status, 201);
+    assertEquals(created.json.head.ref, 'release');
+    assertEquals(created.json.base.ref, 'main');
+    const found = await f.api('GET', '/repos/acme/widget/pulls?head=acme:refs/heads/release');
+    assertEquals(found.json.map((pr: { number: number }) => pr.number), [created.json.number]);
+  } finally {
+    await f.close();
+  }
+});

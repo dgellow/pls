@@ -8,7 +8,14 @@
  */
 
 import type { CommitInfo, Identity } from './git.ts';
-import { ApiError, identityOf, type PullRequest, type Release, type Repo } from './model.ts';
+import {
+  ApiError,
+  branchName,
+  identityOf,
+  type PullRequest,
+  type Release,
+  type Repo,
+} from './model.ts';
 import type { RequestContext } from './server.ts';
 import { completeResponse } from './shape.ts';
 
@@ -789,9 +796,9 @@ const routes: Array<[string, RegExp, Handler]> = [
     let prs = [...repo.prs.values()].filter((pr) => state === 'all' || pr.state === state);
     if (head) {
       const [owner, ref] = head.includes(':') ? head.split(':') : [repo.owner, head];
-      prs = prs.filter((pr) => owner === repo.owner && pr.head.ref === ref);
+      prs = prs.filter((pr) => owner === repo.owner && pr.head.ref === branchName(ref));
     }
-    if (base) prs = prs.filter((pr) => pr.base.ref === base);
+    if (base) prs = prs.filter((pr) => pr.base.ref === branchName(base));
     const key = (pr: PullRequest) =>
       (sort === 'updated' ? pr.updated_at : pr.created_at) + String(pr.number).padStart(8, '0');
     prs.sort((x, y) => key(x) < key(y) ? -1 : 1);
