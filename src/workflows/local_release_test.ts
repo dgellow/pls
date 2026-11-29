@@ -184,6 +184,29 @@ Deno.test('localReleaseWorkflow', async (t) => {
       await cleanup();
     }
   });
+
+  await t.step('writes a plain-text tag message and keeps its heading', async () => {
+    const { git, cleanup } = await createTestRepo();
+
+    try {
+      await setupVersionedRepo(git, '1.0.0');
+      await git.writeFile('src/a.ts', 'a');
+      await git.commitAll(
+        'feat(cli): add a\n\nUses <b> tags & more.\n\nCo-authored-by: B <b@example.com>',
+      );
+
+      await localReleaseWorkflow(git, { dryRun: false, push: false });
+
+      const message = await git.getTagMessage('v1.1.0');
+      assertStringIncludes(message!, 'Release v1.1.0\n\n## Changes\n- feat(cli): add a\n');
+      for (const html of ['<details>', '<br>', '&lt;', '&amp;']) {
+        assertEquals(message!.includes(html), false, html);
+      }
+      assertStringIncludes(message!, '---pls-release---\nversion: 1.1.0\n');
+    } finally {
+      await cleanup();
+    }
+  });
 });
 
 // --- Transition Workflow ---
