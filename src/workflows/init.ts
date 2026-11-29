@@ -8,7 +8,11 @@
 import type { LocalRepo } from '../domain/vcs.ts';
 import type { PlsConfig } from '../domain/config.ts';
 import type { ManifestPath } from '../domain/manifest.ts';
-import { detectManifest } from '../domain/manifest.ts';
+import {
+  detectManifest,
+  readUpdatableManifests,
+  workspaceManifestPaths,
+} from '../domain/manifest.ts';
 import { createInitialVersionsManifest } from '../domain/files.ts';
 import { generateConfigFile } from '../domain/config.ts';
 import { generateReleaseTagMessage } from '../domain/release-metadata.ts';
@@ -36,70 +40,31 @@ export interface InitOptions {
 export interface DetectedProject {
   manifest: ManifestPath | null;
   version: string | null;
-  workspaces: string[];
+  /** Manifests of workspace members that releases give the version (lockstep). */
+  workspaceManifests: string[];
 }
 
 /**
- * Detect project type and version from manifest files.
+ * Detect project type and version from manifest files, and the workspace
+ * members a release will update.
  */
 export async function detectProject(repo: LocalRepo): Promise<DetectedProject> {
   const manifest = await detectManifest((p) => repo.readFile(p));
 
   if (!manifest) {
-    return { manifest: null, version: null, workspaces: [] };
+    return { manifest: null, version: null, workspaceManifests: [] };
   }
 
-  // Extract workspaces (manifest-specific)
-  const workspaces = manifest.path === 'deno.json'
-    ? extractWorkspaces(manifest.content)
-    : manifest.path === 'package.json'
-    ? extractNodeWorkspaces(manifest.content)
-    : [];
+  const manifests = await readUpdatableManifests(
+    (p) => repo.readFile(p),
+    (p) => repo.listDirectories(p),
+  );
 
   return {
     manifest: manifest.path,
     version: manifest.version,
-    workspaces,
+    workspaceManifests: workspaceManifestPaths(manifests),
   };
-}
-
-/**
- * Extract workspace paths from deno.json.
- */
-function extractWorkspaces(content: string): string[] {
-  try {
-    const json = JSON.parse(content);
-    if (Array.isArray(json.workspace)) {
-      return json.workspace.map((w: string) => w.replace(/^\.\//, ''));
-    }
-    return [];
-  } catch {
-    return [];
-  }
-}
-
-/**
- * Extract workspace paths from package.json.
- */
-function extractNodeWorkspaces(content: string): string[] {
-  try {
-    const json = JSON.parse(content);
-    if (Array.isArray(json.workspaces)) {
-      // Handle simple array format
-      return json.workspaces
-        .filter((w: string) => !w.includes('*')) // Skip glob patterns for now
-        .map((w: string) => w.replace(/^\.\//, ''));
-    }
-    if (json.workspaces?.packages && Array.isArray(json.workspaces.packages)) {
-      // Handle object format with packages array
-      return json.workspaces.packages
-        .filter((w: string) => !w.includes('*'))
-        .map((w: string) => w.replace(/^\.\//, ''));
-    }
-    return [];
-  } catch {
-    return [];
-  }
 }
 
 /**

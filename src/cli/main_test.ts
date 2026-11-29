@@ -162,6 +162,28 @@ Deno.test('cli: the output names the workspace members that get the version', as
         result.stdout,
       );
     });
+
+    await t.step('init names them too', async () => {
+      const fresh = await createTestRepo();
+      try {
+        await Deno.writeTextFile(
+          `${fresh.dir}/deno.json`,
+          '{\n  // the root\n  "version": "0.4.0",\n  "workspace": ["./core"],\n}\n',
+        );
+        await Deno.mkdir(`${fresh.dir}/core`);
+        await Deno.writeTextFile(`${fresh.dir}/core/deno.json`, '{ "version": "0.1.0" }\n');
+
+        const result = await pls(fresh.dir, ['init']);
+        assertEquals(result.code, 0, result.stderr);
+        assertEquals(
+          result.stdout.includes('Version: 0.4.0\nWorkspace members: core/deno.json\n'),
+          true,
+          result.stdout,
+        );
+      } finally {
+        await fresh.cleanup();
+      }
+    });
   } finally {
     await cleanup();
   }
