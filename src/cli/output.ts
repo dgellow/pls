@@ -128,6 +128,29 @@ export function help(text: string): void {
 }
 
 /**
+ * What a failed command writes to its --json-output file, so that a program
+ * running pls reads the failure from the file and not from the printed text.
+ * `code` is the PlsError code (UNEXPECTED_ERROR for anything else), and
+ * `details` its structured facts.
+ */
+export interface JsonError {
+  error: { code: string; message: string; details: Record<string, unknown> | null };
+}
+
+export function jsonError(error: unknown): JsonError {
+  if (error instanceof PlsError) {
+    return { error: { code: error.code, message: error.message, details: error.details ?? null } };
+  }
+  return {
+    error: {
+      code: 'UNEXPECTED_ERROR',
+      message: error instanceof Error ? error.message : String(error),
+      details: null,
+    },
+  };
+}
+
+/**
  * Write structured JSON output to a file.
  */
 export async function writeJsonOutput(
