@@ -32,3 +32,14 @@ export async function exists(path: string): Promise<boolean> {
     return false;
   }
 }
+
+/** Download a URL to a file with curl, which follows the machine's proxy settings. */
+export async function download(url: string, path: string): Promise<void> {
+  await run(cacheDir, ['curl', '-fsSL', '--retry', '3', '-o', path, url]);
+}
+
+/** Hex SHA-256 of a file. */
+export async function sha256(path: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', await Deno.readFile(path));
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
