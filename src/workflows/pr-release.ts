@@ -179,8 +179,22 @@ export async function releaseWorkflow(
   try {
     await host.createTag(tag, releaseRev, tagMessage);
   } catch (error) {
-    // Tag might already exist (concurrent runs)
-    if (String(error).includes('already exists')) {
+    // Another run may have created the tag since it was looked up. Whether it
+    // did is read from the tag itself, not from the wording of the error.
+    const raced = await host.getTag(tag);
+    // As above: a tag on another commit stops a release pls made, and is left
+    // alone at adoption.
+    if (raced && metadata && raced.rev !== releaseRev) {
+      throw new PlsError(
+        `Tag ${tag} was created at ${raced.rev.slice(0, 7)} while this run released ` +
+          `${releaseRev.slice(0, 7)}.\n` +
+          `pls does not move tags. If the tag is a mistake, delete it and run "pls release" again:\n` +
+          `  git push origin :refs/tags/${tag}`,
+        'TAG_ON_OTHER_COMMIT',
+        { tag, tagRev: raced.rev, releaseRev },
+      );
+    }
+    if (raced) {
       const isPrerelease = semver.getStage(version) !== 'stable';
       const releaseUrl = await ensureRelease(
         host,
