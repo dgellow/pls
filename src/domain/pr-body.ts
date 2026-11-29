@@ -16,9 +16,14 @@
  */
 
 import type { VersionBump, VersionOption, VersionSelection } from './types.ts';
-import type { DescriptionFormat } from './vcs.ts';
+import type { DescriptionFormat, RevisionId } from './vcs.ts';
 import { untypedCommits } from './commits.ts';
-import { generateChangelog, UNTYPED_LABEL } from './changelog.ts';
+import {
+  type ChangelogSection,
+  changelogSections,
+  renderChangelogSections,
+  UNTYPED_LABEL,
+} from './changelog.ts';
 import * as semver from '../lib/semver.ts';
 
 const OPTIONS_START = '<!-- pls:options -->';
@@ -306,22 +311,96 @@ export function untypedCommitsNote(bump: VersionBump): string {
 `;
 }
 
+// Room kept free for what `pls sync` adds to a description later: the
+// chosen-version note and marker, and a longer version in the heading.
+const SYNC_RESERVE = 256;
+
+// Follows the link to the changelog of the release commit, so that `pls sync`
+// can point it at the commit that replaces it.
+const CHANGELOG_LINK_MARKER_REGEX = /<!-- pls:changelog:(\S+) -->/;
+
+/**
+ * Where the changes that do not fit into the description are: the
+ * CHANGELOG.md of the release commit, linked when the commit exists (not in
+ * a dry run).
+ */
+function changelogPointer(
+  format: DescriptionFormat,
+  releaseRev: RevisionId | null,
+  total: number,
+): string {
+  const where = 'CHANGELOG.md in this pull request';
+  return releaseRev === null
+    ? `all ${total} are in ${where}._`
+    : `all ${total} are in [${where}](${format.fileUrl('CHANGELOG.md', releaseRev)}).` +
+      `_ <!-- pls:changelog:${releaseRev} -->`;
+}
+
+/**
+ * The changelog for the description, within `room` characters. All of it
+ * when it fits; otherwise whole entries in section order, followed by the
+ * number left out and where they all are. Nothing is lost: the release
+ * commit's CHANGELOG.md holds every entry.
+ */
+function fitChangelog(
+  sections: ChangelogSection[],
+  room: number,
+  pointer: (total: number) => string,
+): string {
+  const full = renderChangelogSections(sections);
+  if (full.length <= room) return full;
+
+  const total = sections.reduce((sum, section) => sum + section.entries.length, 0);
+  const note = (shown: number): string =>
+    `\n\n_The list stops here: a longer pull request description is not accepted. ` +
+    `${total - shown} more ${total - shown === 1 ? 'change' : 'changes'}; ${pointer(total)}`;
+
+  // Add entries in order while the text and its note still fit. `length` is
+  // the length of renderChangelogSections(kept), kept up to date as it grows.
+  const kept: ChangelogSection[] = [];
+  let length = 0;
+  let shown = 0;
+  for (const section of sections) {
+    for (const entry of section.entries) {
+      const last = kept[kept.length - 1];
+      const sameSection = last?.heading === section.heading;
+      const added = sameSection
+        ? 1 + entry.length
+        : (kept.length > 0 ? 2 : 0) + `### ${section.heading}\n\n`.length + entry.length;
+      if (length + added + note(shown + 1).length > room) {
+        return renderChangelogSections(kept) + note(shown);
+      }
+      if (sameSection) last.entries.push(entry);
+      else kept.push({ heading: section.heading, entries: [entry] });
+      length += added;
+      shown++;
+    }
+  }
+  return renderChangelogSections(kept) + note(shown);
+}
+
 /**
  * Generate complete PR body. The changes listed are the CHANGELOG.md entry
  * of the release, each followed by a reference to its commit in the form
  * the code host links.
+ *
+ * The description stays within the host's limit (DescriptionFormat.maxLength).
+ * When the entry does not fit, the description lists what fits and links to
+ * the CHANGELOG.md of the release commit `releaseRev`, which holds it all.
+ * Without `releaseRev` (a dry run) it names the file without a link.
  */
 export function generatePRBody(
   bump: VersionBump,
   format: DescriptionFormat,
   chosenVersion: string | null = null,
+  releaseRev: RevisionId | null = null,
 ): string {
   const version = chosenVersion ?? bump.to;
   const options = generateOptions(bump, version);
   const optionsBlock = generateOptionsBlock(options, chosenVersion !== null);
-  const changelog = generateChangelog(bump, format.commitReference);
 
-  return `## Release ${version}
+  const body = (changelog: string): string =>
+    `## Release ${version}
 
 This PR was automatically created by pls. The changes below are the \`CHANGELOG.md\` entry of this pull request; the commit after each one holds its full message.
 
@@ -338,14 +417,21 @@ Select a version option below. The branch will be updated when the workflow runs
 ${optionsBlock}
 
 </details>`;
+
+  const room = format.maxLength - SYNC_RESERVE - body('').length;
+  const sections = changelogSections(bump, format.commitReference);
+  return body(fitChangelog(sections, room, (total) => changelogPointer(format, releaseRev, total)));
 }
 
 /**
- * Update PR body with new selection.
+ * Update PR body with new selection. `release` is the commit that now holds
+ * the release: a link to the changelog of the commit it replaces is pointed
+ * at it.
  */
 export function updatePRBody(
   body: string,
   newVersion: string,
+  release?: { format: DescriptionFormat; rev: RevisionId },
 ): string {
   const parsed = parseOptionsBlock(body);
   if (!parsed) return body;
@@ -373,6 +459,18 @@ export function updatePRBody(
     /^## Release \d+\.\d+\.\d+(?:-[a-z]+\.\d+)?/m,
     `## Release ${newVersion}`,
   );
+
+  // Point the changelog link at the new release commit
+  const linked = updatedBody.match(CHANGELOG_LINK_MARKER_REGEX);
+  if (release && linked) {
+    const oldRev = linked[1];
+    updatedBody = updatedBody
+      .replace(
+        `(${release.format.fileUrl('CHANGELOG.md', oldRev)})`,
+        `(${release.format.fileUrl('CHANGELOG.md', release.rev)})`,
+      )
+      .replace(linked[0], `<!-- pls:changelog:${release.rev} -->`);
+  }
 
   return updatedBody;
 }

@@ -7,7 +7,7 @@ import { generateReleaseNotes } from '../domain/changelog.ts';
 import { buildReleaseFiles } from '../domain/files.ts';
 import { generatePRBody } from '../domain/pr-body.ts';
 import type { Commit, FileChanges, PullRequest, VersionBump } from '../domain/types.ts';
-import type { CodeHost, HostCommit } from '../domain/vcs.ts';
+import type { CodeHost, DescriptionFormat, HostCommit } from '../domain/vcs.ts';
 import { PlsError } from '../lib/error.ts';
 import { determineBumpType, syncWorkflow } from './pr-sync.ts';
 
@@ -49,6 +49,13 @@ Deno.test('determineBumpType', async (t) => {
  * A repository at 1.0.0 with a release PR for 1.1.0, as `pls prep` leaves it.
  * Files are kept per branch; commit() and pointBranch() move the release branch.
  */
+/** Pull request descriptions as on GitHub, with a test host for file links. */
+const descriptionFormat: DescriptionFormat = {
+  commitReference: (rev) => rev,
+  maxLength: 65_536,
+  fileUrl: (path, rev) => `https://host.test/blob/${rev}/${path}`,
+};
+
 function releasePRFixture(): {
   host: CodeHost;
   pr: PullRequest;
@@ -89,7 +96,7 @@ function releasePRFixture(): {
   const pr: PullRequest = {
     number: 7,
     title: 'chore: release v1.1.0',
-    body: generatePRBody(bump, { commitReference: (rev) => rev }),
+    body: generatePRBody(bump, descriptionFormat),
     branch: 'pls-release',
     url: 'https://github.com/test/repo/pull/7',
   };
@@ -102,7 +109,7 @@ function releasePRFixture(): {
   const comments: string[] = [];
 
   const host = {
-    prDescription: { commitReference: (rev: string) => rev },
+    prDescription: descriptionFormat,
     readFile: (path: string, ref?: string) =>
       Promise.resolve((ref === 'pls-release' ? branch : main).get(path) ?? null),
     getPR: () => Promise.resolve(pr),

@@ -181,6 +181,22 @@ async function refJson(
   };
 }
 
+/**
+ * GitHub refuses a pull request description above 65,536 characters, when the
+ * pull request is opened as well as when it is edited.
+ */
+function checkPRBodyLength(text: string): void {
+  if (text.length <= 65536) return;
+  throw new ApiError(422, 'Validation Failed', [
+    {
+      resource: 'PullRequest',
+      code: 'custom',
+      field: 'body',
+      message: 'body is too long (maximum is 65536 characters)',
+    },
+  ]);
+}
+
 function prJson(ctx: RequestContext, repo: Repo, pr: PullRequest): Record<string, unknown> {
   return {
     ...ctx.model.prPayload(repo, pr),
@@ -784,9 +800,11 @@ const routes: Array<[string, RegExp, Handler]> = [
   }],
   ['POST', /^\/pulls$/, async (ctx, repo) => {
     const body = await readJson(ctx);
+    const text = body.body === undefined || body.body === null ? '' : String(body.body);
+    checkPRBodyLength(text);
     const pr = await ctx.model.createPR(repo, {
       title: String(body.title ?? ''),
-      body: body.body === undefined || body.body === null ? '' : String(body.body),
+      body: text,
       head: String(body.head ?? ''),
       base: String(body.base ?? ''),
       draft: body.draft === true,
@@ -810,16 +828,7 @@ const routes: Array<[string, RegExp, Handler]> = [
   ['PATCH', /^\/pulls\/(\d+)$/, async (ctx, repo, [n]) => {
     const body = await readJson(ctx);
     const text = body.body === undefined ? undefined : String(body.body ?? '');
-    if (text !== undefined && text.length > 65536) {
-      throw new ApiError(422, 'Validation Failed', [
-        {
-          resource: 'PullRequest',
-          code: 'custom',
-          field: 'body',
-          message: 'body is too long (maximum is 65536 characters)',
-        },
-      ]);
-    }
+    if (text !== undefined) checkPRBodyLength(text);
     const pr = ctx.model.updatePR(repo, Number(n), {
       title: body.title === undefined ? undefined : String(body.title),
       body: text,

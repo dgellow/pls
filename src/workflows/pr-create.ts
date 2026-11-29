@@ -170,8 +170,6 @@ async function prepareOnce(
     existingChangelog,
   });
 
-  // 7. Generate PR body
-  const prBody = generatePRBody(bump, host.prDescription, chosenVersion);
   const prTitle = `chore: release v${selectedVersion}`;
 
   if (dryRun) {
@@ -179,7 +177,9 @@ async function prepareOnce(
       pr: {
         number: 0,
         title: prTitle,
-        body: prBody,
+        // No release commit in a dry run: a description too long for the
+        // host names CHANGELOG.md without a link.
+        body: generatePRBody(bump, host.prDescription, chosenVersion),
         branch: releaseBranch,
         url: '',
       },
@@ -188,9 +188,13 @@ async function prepareOnce(
     };
   }
 
-  // 8. Create the commit. Nothing refers to it yet, so this changes nothing
+  // 7. Create the commit. Nothing refers to it yet, so this changes nothing
   // anyone can see.
   const commitRev = await host.commit(files, commitMessage, baseRev);
+
+  // 8. The description, which links to this commit when the changelog is
+  // too long for it.
+  const prBody = generatePRBody(bump, host.prDescription, chosenVersion, commitRev);
 
   // The base branch must still be where this run read it. Checked as late as
   // possible: what follows is two requests.

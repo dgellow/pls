@@ -366,3 +366,28 @@ Deno.test('GitHub pull request descriptions refer to a commit by its full SHA', 
   const sha = 'f785b75ed223700aea011e422dfcd5940a0a3542';
   assertEquals(github.prDescription.commitReference(sha), sha);
 });
+
+Deno.test('GitHub pull request descriptions: limit and file links', () => {
+  const github = new GitHub({ owner: 'acme', repo: 'widget', token: 't' });
+  assertEquals(github.prDescription.maxLength, 65_536);
+  assertEquals(
+    github.prDescription.fileUrl('CHANGELOG.md', 'f785b75ed223700aea011e422dfcd5940a0a3542'),
+    'https://github.com/acme/widget/blob/f785b75ed223700aea011e422dfcd5940a0a3542/CHANGELOG.md',
+  );
+  assertEquals(
+    github.prDescription.fileUrl('docs/release notes.md', 'abc'),
+    'https://github.com/acme/widget/blob/abc/docs/release%20notes.md',
+  );
+
+  // Against a local server (tests, the simulator), pages are on that server.
+  const local = new GitHub({
+    owner: 'acme',
+    repo: 'widget',
+    token: 't',
+    apiUrl: 'http://127.0.0.1:9',
+  });
+  assertEquals(
+    local.prDescription.fileUrl('CHANGELOG.md', 'abc'),
+    'http://127.0.0.1:9/acme/widget/blob/abc/CHANGELOG.md',
+  );
+});
