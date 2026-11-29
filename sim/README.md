@@ -130,8 +130,9 @@ Known limits of that check:
   whose commits are older. The simulator orders GraphQL history the same way.
 - Webhook payloads delivered to workflows carry the fields tools read, not the full schemas.
 - Creating and listing pull requests take a branch as `name` or as `refs/heads/name`. The
-  description does not say so. It is inferred from knope, whose documented release recipe sends the
-  full ref to create and find its pull request.
+  description does not say so. For listing, it was checked against api.github.com (2026-11-29):
+  `head=owner:refs/heads/name` finds the same pull request as `head=owner:name`. For creating, it is
+  inferred from knope, whose documented release recipe sends the full ref.
 
 ## Verdicts
 
