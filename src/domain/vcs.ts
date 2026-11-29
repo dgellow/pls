@@ -75,6 +75,14 @@ export interface HostCommit {
 export interface DescriptionFormat {
   /** Text the host shows as a link to the commit `rev`. */
   commitReference(rev: RevisionId): string;
+  /**
+   * The longest description the host accepts, in UTF-16 code units
+   * (`String.length`). A longer one is refused when the pull request is
+   * opened or edited.
+   */
+  readonly maxLength: number;
+  /** Address of the file `path` as it is in the commit `rev`. */
+  fileUrl(path: string, rev: RevisionId): string;
 }
 
 /** Code hosting platform (GitHub, GitLab, etc.). */

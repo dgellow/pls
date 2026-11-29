@@ -69,17 +69,50 @@ function formatCommit(
   return `- ${breaking}${scope}${commit.description}${ref}`;
 }
 
+/** One section of a changelog entry: its heading and its lines, one per commit. */
+export interface ChangelogSection {
+  heading: string;
+  entries: string[];
+}
+
 /**
- * Generate changelog section for a commit type.
+ * The sections of the changelog entry of a version bump, in order. With
+ * `reference`, each entry ends with a reference to its commit.
  */
-function formatSection(
-  type: CommitType | null,
-  commits: Commit[],
-  reference: CommitReference | undefined,
-): string {
-  const label = type === null ? UNTYPED_LABEL : TYPE_LABELS[type];
-  const items = commits.map((c) => formatCommit(c, false, reference)).join('\n');
-  return `### ${label}\n\n${items}`;
+export function changelogSections(
+  bump: VersionBump,
+  reference?: CommitReference,
+): ChangelogSection[] {
+  const sections: ChangelogSection[] = [];
+  const groups = groupByType(bump.commits);
+
+  // Breaking changes first (special section)
+  const breakingCommits = bump.commits.filter((c) => c.breaking);
+  if (breakingCommits.length > 0) {
+    sections.push({
+      heading: '⚠️ Breaking Changes',
+      entries: breakingCommits.map((c) => formatCommit(c, true, reference)),
+    });
+  }
+
+  // Other sections in order, without the breaking commits already shown
+  for (const type of SECTION_ORDER) {
+    const nonBreaking = (groups.get(type) ?? []).filter((c) => !c.breaking);
+    if (nonBreaking.length === 0) continue;
+    sections.push({
+      heading: type === null ? UNTYPED_LABEL : TYPE_LABELS[type],
+      entries: nonBreaking.map((c) => formatCommit(c, false, reference)),
+    });
+  }
+
+  return sections;
+}
+
+/** Markdown of changelog sections, without the version heading. */
+export function renderChangelogSections(sections: ChangelogSection[]): string {
+  return sections
+    .map((section) => `### ${section.heading}\n\n${section.entries.join('\n')}`)
+    .join('\n\n');
 }
 
 /**
@@ -87,31 +120,7 @@ function formatSection(
  * heading. With `reference`, each entry ends with a reference to its commit.
  */
 export function generateChangelog(bump: VersionBump, reference?: CommitReference): string {
-  const sections: string[] = [];
-
-  // Group commits by type
-  const groups = groupByType(bump.commits);
-
-  // Breaking changes first (special section)
-  const breakingCommits = bump.commits.filter((c) => c.breaking);
-  if (breakingCommits.length > 0) {
-    const items = breakingCommits.map((c) => formatCommit(c, true, reference)).join('\n');
-    sections.push(`### ⚠️ Breaking Changes\n\n${items}`);
-  }
-
-  // Other sections in order
-  for (const type of SECTION_ORDER) {
-    const commits = groups.get(type);
-    if (!commits || commits.length === 0) continue;
-
-    // Skip breaking commits (already shown)
-    const nonBreaking = commits.filter((c) => !c.breaking);
-    if (nonBreaking.length === 0) continue;
-
-    sections.push(formatSection(type, nonBreaking, reference));
-  }
-
-  return sections.join('\n\n');
+  return renderChangelogSections(changelogSections(bump, reference));
 }
 
 /**

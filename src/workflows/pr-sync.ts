@@ -145,7 +145,10 @@ export async function syncWorkflow(
 
   // 10. Update PR title and body
   const newTitle = `chore: release v${selectedVersion}`;
-  const newBody = updatePRBody(pr.body, selectedVersion);
+  const newBody = updatePRBody(pr.body, selectedVersion, {
+    format: host.prDescription,
+    rev: commitRev,
+  });
 
   await host.updatePR(prNumber, {
     title: newTitle,

@@ -55,6 +55,7 @@ function decodeBase64Text(encoded: string, path: string): string {
 }
 
 const DEFAULT_API_URL = 'https://api.github.com';
+const DEFAULT_WEB_URL = 'https://github.com';
 
 /** Owner and repository names as GitHub allows them. "." and ".." are path segments, not names. */
 const REPO_NAME_PART = /^(?!\.{1,2}$)[A-Za-z0-9_.-]+$/;
@@ -113,18 +114,33 @@ function localServerUrl(apiUrl: string): string | null {
 
 export class GitHub implements CodeHost {
   /**
-   * GitHub turns a full commit SHA in a pull request description into a link
-   * to the commit ("autolinked references"). It does not in files of the
-   * repository, which is why CHANGELOG.md carries no SHAs.
+   * Pull request descriptions on GitHub.
+   *
+   * - GitHub turns a full commit SHA in a description into a link to the
+   *   commit ("autolinked references"). It does not in files of the
+   *   repository, which is why CHANGELOG.md carries no SHAs.
+   * - A description above 65,536 characters is refused, on creation as on
+   *   edit ("body is too long (maximum is 65536 characters)"). GitHub counts
+   *   characters, never more than String.length.
+   * - A file in a commit is at github.com/<owner>/<repo>/blob/<sha>/<path>.
+   *   The release commit stays reachable after the merge through the pull
+   *   request's head ref (refs/pull/<n>/head).
    */
   readonly prDescription: DescriptionFormat = {
     commitReference: (rev) => rev,
+    maxLength: 65_536,
+    fileUrl: (path, rev) =>
+      `${this.webUrl}/${this.owner}/${this.repo}/blob/${encodeURIComponent(rev)}/${
+        path.split('/').map(encodeURIComponent).join('/')
+      }`,
   };
 
   private owner: string;
   private repo: string;
   private token: string;
   private baseUrl: string;
+  /** Where the repository's pages are: github.com, or the local server. */
+  private webUrl: string;
   private requestTimeoutMs: number;
 
   constructor(options: GitHubClientOptions) {
@@ -132,6 +148,7 @@ export class GitHub implements CodeHost {
     this.repo = options.repo;
     this.token = options.token;
     this.baseUrl = resolveApiUrl(options.apiUrl);
+    this.webUrl = this.baseUrl === DEFAULT_API_URL ? DEFAULT_WEB_URL : this.baseUrl;
 
     // Owner and repository become part of every request path.
     for (const [label, value] of [['owner', this.owner], ['repository', this.repo]]) {

@@ -162,6 +162,27 @@ Deno.test('sim: pull request and ref validation errors', async () => {
     assertEquals(again.status, 422);
     assert(again.json.errors[0].message.includes('A pull request already exists'));
 
+    // A description above 65,536 characters is refused on creation and on edit.
+    await f.git(
+      'git checkout -q -b long main && echo long > long.txt && git add -A && ' +
+        "git commit -qm 'fix: long' && git push -q origin long && git checkout -q main",
+    );
+    const tooLong = 'x'.repeat(65537);
+    const opened = await f.api('POST', '/repos/acme/widget/pulls', {
+      title: 'x',
+      head: 'long',
+      base: 'main',
+      body: tooLong,
+    });
+    assertEquals(opened.status, 422);
+    assertEquals(opened.json.errors[0].message, 'body is too long (maximum is 65536 characters)');
+    const edited = await f.api('PATCH', `/repos/acme/widget/pulls/${n}`, { body: tooLong });
+    assertEquals(edited.status, 422);
+    const atLimit = await f.api('PATCH', `/repos/acme/widget/pulls/${n}`, {
+      body: tooLong.slice(1),
+    });
+    assertEquals(atLimit.status, 200);
+
     const main = (await f.api('GET', '/repos/acme/widget/git/ref/heads/main')).json.object.sha;
     const dup = await f.api('POST', '/repos/acme/widget/git/refs', {
       ref: 'refs/heads/topic',

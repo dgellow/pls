@@ -28,7 +28,11 @@ const makeCommit = (type: CommitType | null, description: string): Commit => ({
 });
 
 /** References a commit by its revision, as GitHub does. */
-const format: DescriptionFormat = { commitReference: (rev) => rev };
+const format: DescriptionFormat = {
+  commitReference: (rev) => rev,
+  maxLength: 65_536,
+  fileUrl: (path, rev) => `https://host.test/blob/${rev}/${path}`,
+};
 
 const makeBump = (from: string, to: string, type: 'major' | 'minor' | 'patch'): VersionBump => ({
   from,
@@ -283,7 +287,7 @@ Deno.test('generatePRBody', async (t) => {
         { ...makeCommit('fix', 'keep the status'), rev: 'r2' },
       ],
     };
-    const body = generatePRBody(bump, { commitReference: (rev) => `commit:${rev}` });
+    const body = generatePRBody(bump, { ...format, commitReference: (rev) => `commit:${rev}` });
     assertStringIncludes(
       body,
       '### Features\n\n- add export (commit:r1)\n\n### Bug Fixes\n\n- keep the status (commit:r2)',
@@ -291,6 +295,72 @@ Deno.test('generatePRBody', async (t) => {
     assertEquals(body.includes('Why.'), false);
     assertEquals(body.includes('Co-authored-by'), false);
     assertEquals(body.includes('<details><summary>Details'), false);
+  });
+
+  await t.step('stays within the host limit, listing whole entries and linking to the rest', () => {
+    const bump: VersionBump = {
+      from: '1.0.0',
+      to: '1.1.0',
+      type: 'minor',
+      commits: Array.from(
+        { length: 401 },
+        (_, i) => ({
+          ...makeCommit('feat', `add capability ${i} ${'x'.repeat(150)}`),
+          rev: `r${i}`,
+        }),
+      ),
+    };
+    const body = generatePRBody(bump, format, null, 'rel');
+
+    assertEquals(body.length <= format.maxLength - 256, true);
+    assertEquals(getSelectedVersion(body), '1.1.0');
+    const shown = body.split('\n').filter((line) => line.startsWith('- add capability')).length;
+    assertStringIncludes(
+      body,
+      `_The list stops here: a longer pull request description is not accepted. ${401 - shown} ` +
+        'more changes; all 401 are in ' +
+        '[CHANGELOG.md in this pull request](https://host.test/blob/rel/CHANGELOG.md)._ ' +
+        '<!-- pls:changelog:rel -->',
+    );
+    // Whole entries, in order: the last one shown is complete and the next is absent.
+    assertStringIncludes(
+      body,
+      `- add capability ${shown - 1} ${'x'.repeat(150)} (r${shown - 1})\n\n_`,
+    );
+    assertEquals(body.includes(`add capability ${shown} `), false);
+  });
+
+  await t.step('leaves out a section none of whose entries fit', () => {
+    const bump: VersionBump = {
+      from: '1.0.0',
+      to: '1.1.0',
+      type: 'minor',
+      commits: [
+        { ...makeCommit('feat', 'a'.repeat(40)), rev: 'r1' },
+        { ...makeCommit('fix', 'b'.repeat(400)), rev: 'r2' },
+      ],
+    };
+    const frame = generatePRBody({ ...bump, commits: [] }, format).length;
+    const tight = { ...format, maxLength: frame + 256 + 340 };
+    const body = generatePRBody(bump, tight, null, 'rel');
+
+    assertStringIncludes(body, `### Features\n\n- ${'a'.repeat(40)} (r1)\n\n_The list stops here`);
+    assertEquals(body.includes('### Bug Fixes'), false);
+    assertStringIncludes(body, '1 more change; all 2 are in');
+  });
+
+  await t.step('names CHANGELOG.md without a link when there is no release commit yet', () => {
+    const bump: VersionBump = {
+      from: '1.0.0',
+      to: '1.1.0',
+      type: 'minor',
+      commits: [{ ...makeCommit('feat', 'a'.repeat(400)), rev: 'r1' }],
+    };
+    const frame = generatePRBody({ ...bump, commits: [] }, format).length;
+    const body = generatePRBody(bump, { ...format, maxLength: frame + 256 + 200 });
+
+    assertStringIncludes(body, '1 more change; all 1 are in CHANGELOG.md in this pull request._');
+    assertEquals(body.includes('pls:changelog'), false);
   });
 
   await t.step('has no note when every commit has a type', () => {
@@ -337,6 +407,32 @@ Deno.test('generatePRBody', async (t) => {
 });
 
 Deno.test('updatePRBody', async (t) => {
+  await t.step('points the changelog link at the commit that replaces the release', () => {
+    const bump: VersionBump = {
+      from: '1.0.0',
+      to: '1.1.0',
+      type: 'minor',
+      commits: Array.from(
+        { length: 450 },
+        (_, i) => ({ ...makeCommit('feat', `add ${i} ${'x'.repeat(150)}`), rev: `r${i}` }),
+      ),
+    };
+    const body = generatePRBody(bump, format, null, 'old-rev').replace(
+      '- [ ] 2.0.0 ',
+      '- [x] 2.0.0 ',
+    );
+
+    const synced = updatePRBody(body, '2.0.0', { format, rev: 'new-rev' });
+
+    assertStringIncludes(
+      synced,
+      '(https://host.test/blob/new-rev/CHANGELOG.md)._ <!-- pls:changelog:new-rev -->',
+    );
+    assertEquals(synced.includes('old-rev'), false);
+    assertEquals(synced.length <= format.maxLength, true);
+    assertEquals(getUserOverride(synced), '2.0.0');
+  });
+
   await t.step('updates options block with new selection', () => {
     const originalBody = `## Release 1.1.0
 

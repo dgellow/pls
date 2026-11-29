@@ -3,7 +3,7 @@
  * it runs.
  */
 
-import { assertEquals, assertRejects } from '@std/assert';
+import { assertEquals, assertRejects, assertStringIncludes } from '@std/assert';
 import type { CodeHost, HostCommit, LocalRepo } from '../domain/vcs.ts';
 import type { Commit, FileChanges, PullRequest } from '../domain/types.ts';
 import { PlsError } from '../lib/error.ts';
@@ -64,7 +64,11 @@ function fixture(
         isPlsRelease: true,
         metadata: null,
       }),
-    prDescription: { commitReference: (rev: string) => rev },
+    prDescription: {
+      commitReference: (rev: string) => rev,
+      maxLength: 65_536,
+      fileUrl: (path: string, rev: string) => `https://host.test/blob/${rev}/${path}`,
+    },
     findPR: () => Promise.resolve(existingPR),
     updatePR: () => Promise.resolve(),
     getCommitsAhead: () => Promise.resolve(ahead),
@@ -177,5 +181,36 @@ Deno.test('prepWorkflow and commits pushed to the release branch', async (t) => 
     await prepWorkflow(f.repo, f.host, options);
 
     assertEquals(f.comments, []);
+  });
+});
+
+Deno.test('prepWorkflow and a changelog too long for the description', async (t) => {
+  const many = Array.from(
+    { length: 600 },
+    (_, i) => commit(`add generated capability ${i} ${'x'.repeat(150)}`),
+  );
+
+  await t.step('opens the PR, linking to the CHANGELOG.md of the release commit', async () => {
+    const f = fixture(['c1'], { c1: many });
+
+    await prepWorkflow(f.repo, f.host, options);
+
+    const [body] = f.prBodies;
+    assertEquals(body.length <= 65_536, true);
+    assertStringIncludes(
+      body,
+      'all 600 are in [CHANGELOG.md in this pull request](https://host.test/blob/release-on-c1/CHANGELOG.md).',
+    );
+    // The commit holds every entry the description leaves out.
+    assertStringIncludes(f.commits[0].changelog, 'add generated capability 599');
+  });
+
+  await t.step('a dry run names the file without a link: there is no commit yet', async () => {
+    const f = fixture(['c1'], { c1: many });
+
+    const result = await prepWorkflow(f.repo, f.host, { ...options, dryRun: true });
+
+    assertStringIncludes(result.pr!.body, 'all 600 are in CHANGELOG.md in this pull request._');
+    assertEquals(result.pr!.body.includes('host.test'), false);
   });
 });
