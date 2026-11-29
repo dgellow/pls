@@ -102,12 +102,17 @@ deno run -A sim/spec/conformance.ts    # validate the simulator against it
 
 Known limits of that check:
 
-- It has not been run against live api.github.com. Error message texts are not in the description
-  and come from documentation and the tools' own error handling.
-- For files between 1 and 100 MB the description states the empty `content` with `encoding: "none"`
-  for the `object` media type. The simulator returns the same for the default media type, which
-  matches reports from client developers but is not stated by the description.
-- GraphQL responses are checked only by the tools that consume them.
+- Error message texts are not in the description. They come from documentation and the tools' own
+  error handling. Checked against api.github.com (2026-11-29): `Not Found` for a missing file and a
+  missing ref. The texts of other errors are not checked.
+- Large files were checked against api.github.com (2026-11-29), in `dgellow/pls`. Files of up to
+  1,048,575 bytes come with base64 `content`. From 1,048,576 bytes (1 MiB) on, `content` is empty
+  and `encoding` is `"none"`, for the default media type and the `object` media type alike. The
+  simulator does the same.
+- GraphQL responses are checked only by the tools that consume them. The order of GraphQL commit
+  history is not checked against GitHub: the environment the checks ran in cannot reach GraphQL. The
+  REST commit list orders a branch by commit date, like `git rev-list`, also with a merged branch
+  whose commits are older. The simulator orders GraphQL history the same way.
 - Webhook payloads delivered to workflows carry the fields tools read, not the full schemas.
 
 ## Verdicts
