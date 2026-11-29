@@ -375,17 +375,30 @@ export class Runner {
     };
     await Deno.writeTextFile(outputFile, '');
 
+    // A secret that holds a token (a PAT) is given to the run as a copy bound to it: same
+    // owner, kind and permissions, so it is allowed and refused exactly the same, and the
+    // calls the run makes with it count as the run's (faults, rate budget, call log).
+    const secrets = new Map<string, string>();
+    for (const [name, value] of this.secrets) {
+      const original = model.tokens.get(value);
+      secrets.set(
+        name,
+        original
+          ? model.mintToken(original.kind, original.actor, original.permissions, run.id).value
+          : value,
+      );
+    }
     const resolve = (v: EnvValue): string => {
       if (typeof v === 'string') return v;
       if ('githubToken' in v) return token.value;
-      return this.secrets.get(v.secret) ?? '';
+      return secrets.get(v.secret) ?? '';
     };
 
     const steps: Step[] = [];
     if (workflow.checkout !== false) {
       const opts = workflow.checkout ?? {};
       const depth = opts.fetchDepth ?? 1;
-      const checkoutToken = opts.token ? (this.secrets.get(opts.token) ?? '') : token.value;
+      const checkoutToken = opts.token ? (secrets.get(opts.token) ?? '') : token.value;
       const url = this.endpoints.remote(this.repo.owner, this.repo.name);
       const auth = btoa(`x-access-token:${checkoutToken}`);
       const header = `http.${this.endpoints.server}/.extraheader`;

@@ -349,6 +349,9 @@ Deno.test('sim: Actions trigger rules, shallow checkout and token lifetime', asy
     assert(
       runner.suppressed.some((s) => s.workflow === 'publish' && s.reason.includes('GITHUB_TOKEN')),
     );
+    // A PAT secret reaches the run as a copy bound to it: its calls are counted as the run's.
+    const patRun = runner.runs.find((r) => r.workflow === 'release with PAT')!;
+    assert(runner.callsOf(patRun).some((c) => c.method === 'POST' && c.tokenKind === 'pat'));
     // The run's token no longer works.
     const stale = (await Deno.readTextFile('/tmp/sim-test-token')).trim();
     assertEquals((await f.api('GET', '/repos/acme/widget', undefined, stale)).status, 401);
