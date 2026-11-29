@@ -67,7 +67,7 @@ jobs:
       - name: Update npm
         run: npm install -g npm@12 && npm --version
 
-      # All five targets, cross-compiled on Linux exactly as publish.yml does.
+      # All five packages, built on Linux exactly as publish.yml does.
       - name: Build npm packages
         run: deno run -A scripts/build_npm.ts
 
@@ -75,6 +75,16 @@ jobs:
         run: |
           ./npm/pls-linux-x64/bin/pls --version
           ./npm/pls-linux-x64/bin/pls --help
+          # A user's NODE_OPTIONS must not reach pls.
+          NODE_OPTIONS='--require ./no-such-file.js' ./npm/pls-linux-x64/bin/pls --version
+
+      # The tests that start pls as a process, with the executable instead of the
+      # source: local releases, and prep, sync and release against the simulated
+      # GitHub at api.github.com through HTTPS_PROXY.
+      - name: Run the process tests against the executable
+        run: |
+          PLS_COMMAND="[\"$PWD/npm/pls-linux-x64/bin/pls\"]" ./scripts/test \
+            src/cli/main_test.ts tests/e2e/json_output_test.ts tests/e2e/workspace_test.ts
 
       - name: Test npm install
         run: |
@@ -96,8 +106,8 @@ jobs:
           path: npm/
           retention-days: 1
 
-  # A cross-compiled binary can build and still not start on its own platform
-  # (denoland/deno#31556), so each one is run where it is meant to run.
+  # A cross-built executable can build and still not start on its own
+  # platform, so each package is installed and run where it is meant to run.
   test-binaries:
     name: Run binary (${{ matrix.package }})
     needs: test-npm-build
@@ -109,24 +119,58 @@ jobs:
           - runner: ubuntu-24.04-arm
             package: pls-linux-arm64
             binary: pls
+            node: '24'
+          # The bundle, run on the system's Node: the oldest Node it supports.
           - runner: macos-15-intel
             package: pls-darwin-x64
-            binary: pls
+            binary: pls.mjs
+            node: '22.21.0'
           - runner: macos-latest
             package: pls-darwin-arm64
             binary: pls
+            node: '24'
           - runner: windows-latest
             package: pls-win32-x64
             binary: pls.exe
+            node: '24'
     steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ matrix.node }}
+          package-manager-cache: false
+
       - uses: actions/download-artifact@v8
         with:
           name: npm-packages
           path: npm
 
+      # As publish.yml does before publishing.
+      - name: Sign the executable
+        if: matrix.package == 'pls-darwin-arm64'
+        run: scripts/sign_macos npm/pls-darwin-arm64/bin/pls
+
       - name: Run the binary
+        if: matrix.package != 'pls-darwin-x64'
         shell: bash
         run: |
           chmod +x "npm/${{ matrix.package }}/bin/${{ matrix.binary }}"
           "npm/${{ matrix.package }}/bin/${{ matrix.binary }}" --version
           "npm/${{ matrix.package }}/bin/${{ matrix.binary }}" --help
+
+      - name: Release a scratch repository with the binary
+        if: matrix.package != 'pls-darwin-x64'
+        shell: bash
+        run: scripts/smoke_release "npm/${{ matrix.package }}/bin/${{ matrix.binary }}"
+
+      # From the tarballs `npm publish` would upload. Relative paths: bash on
+      # Windows reads the backslashes of $RUNNER_TEMP as escapes.
+      - name: Install the tarballs and release a scratch repository
+        shell: bash
+        run: |
+          mkdir -p .smoke/tgz .smoke/app
+          (cd npm/pls && npm pack --pack-destination ../../.smoke/tgz)
+          (cd "npm/${{ matrix.package }}" && npm pack --pack-destination ../../.smoke/tgz)
+          (cd .smoke/app && npm init -y > /dev/null && npm install ../tgz/*.tgz && npx pls --version)
+          scripts/smoke_release node .smoke/app/node_modules/@dgellow/pls/pls.js

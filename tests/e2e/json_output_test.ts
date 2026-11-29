@@ -5,13 +5,18 @@
  */
 
 import { assertEquals } from '@std/assert';
-import { fromFileUrl } from '@std/path';
 import { GitHubSim } from '../../sim/github/server.ts';
-
-const MAIN = fromFileUrl(new URL('../../src/cli/main.ts', import.meta.url));
+import { plsCommand } from './test_helpers.ts';
 
 Deno.test('e2e: --json-output of prep, sync and release', async (t) => {
   const sim = await GitHubSim.start();
+  // The test reads GitHub as pls reaches it: at api.github.com through the
+  // proxy. The simulator answers with URLs of the host it was asked for.
+  const github = sim.endpoints('github.com');
+  const client = Deno.createHttpClient({
+    proxy: { url: github.env.HTTPS_PROXY },
+    caCerts: [await Deno.readTextFile(sim.caFile)],
+  });
   const work = await Deno.makeTempDir();
   const home = await Deno.makeTempDir();
 
@@ -41,7 +46,8 @@ Deno.test('e2e: --json-output of prep, sync and release', async (t) => {
       return out.trim();
     };
     const api = async (method: string, path: string, body?: unknown) => {
-      const res = await fetch(`${sim.url}/repos/acme/widget${path}`, {
+      const res = await fetch(`${github.api}/repos/acme/widget${path}`, {
+        client,
         method,
         headers: { Authorization: `Bearer ${pat.value}`, 'Content-Type': 'application/json' },
         body: body === undefined ? undefined : JSON.stringify(body),
@@ -53,11 +59,10 @@ Deno.test('e2e: --json-output of prep, sync and release', async (t) => {
     const pls = async (args: string[]) => {
       const clone = await Deno.makeTempDir({ dir: work });
       await sh(`git clone -q '${remote}' '${clone}'`);
-      const o = await new Deno.Command(Deno.execPath(), {
+      const [program, ...command] = plsCommand();
+      const o = await new Deno.Command(program, {
         args: [
-          'run',
-          '-A',
-          MAIN,
+          ...command,
           ...args,
           '--owner=acme',
           '--repo=widget',
@@ -68,7 +73,8 @@ Deno.test('e2e: --json-output of prep, sync and release', async (t) => {
         // environment stays, as in the CLI tests: Deno needs its cache.
         env: {
           GITHUB_TOKEN: pat.value,
-          GITHUB_API_URL: sim.url,
+          // At api.github.com through HTTPS_PROXY, as behind a proxy.
+          ...github.env,
           NO_PROXY: '127.0.0.1',
           no_proxy: '127.0.0.1',
           NO_COLOR: '1',
@@ -171,6 +177,7 @@ Deno.test('e2e: --json-output of prep, sync and release', async (t) => {
       });
     });
   } finally {
+    client.close();
     await sim.close();
     await Deno.remove(work, { recursive: true });
     await Deno.remove(home, { recursive: true });

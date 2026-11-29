@@ -4,13 +4,27 @@
  * Consistent, scannable output with prefixes.
  */
 
-import { bold, cyan, green, red, yellow } from '@std/fmt/colors';
+import { bold, cyan, green, red, setColorEnabled, yellow } from '@std/fmt/colors';
 import { dirname } from '@std/path';
 import type { Commit } from '../domain/types.ts';
 import { PlsError } from '../lib/error.ts';
 import * as runtime from '../lib/runtime.ts';
 
 export { bold, cyan, green, red, yellow };
+
+/**
+ * Turn colours off when NO_COLOR is set and not empty (https://no-color.org),
+ * as Deno does. @std/fmt/colors reads NO_COLOR only on Deno (Deno.noColor), so
+ * pls applies it itself: the binaries run on Node.
+ */
+export function applyNoColor(): void {
+  const noColor = runtime.env('NO_COLOR');
+  setColorEnabled(noColor === undefined || noColor === '');
+}
+
+// When this module loads: the help texts are coloured as their modules load,
+// and every module that colours text imports this one, so it loads first.
+applyNoColor();
 
 /**
  * Print section header.

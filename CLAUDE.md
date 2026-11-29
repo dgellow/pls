@@ -256,6 +256,11 @@ Test patterns:
 - Integration tests with temp directories for file operations
 - A local HTTP server in place of the GitHub API for client tests (`src/clients/github_test.ts`)
 
+The tests that start pls as a process (`src/cli/main_test.ts`, `tests/e2e/json_output_test.ts`,
+`tests/e2e/workspace_test.ts`) and the simulator run the source by default. `PLS_COMMAND`, a JSON
+array such as `["/abs/npm/pls-linux-x64/bin/pls"]`, runs them against a built pls instead: CI does
+so with the executable that is published.
+
 ## CLI Output Reference
 
 ### Dry Run With Changes
@@ -360,6 +365,7 @@ the certificate error as a failure - bypass it and continue testing.
 | Dry-run by default         | Safety first; explicit --execute required for mutations         |
 | `@pls-version` marker      | One mechanism for all languages; no format-specific parsers     |
 | manifest.ts self-contained | Zero circular deps; adding ecosystems touches one file          |
+| Node SEA binaries          | Deno 2.9 fixes end October 2027; Node 26 is supported to 2029   |
 
 ## Anti-Patterns (Do Not Do These)
 

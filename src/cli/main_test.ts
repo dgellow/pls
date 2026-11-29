@@ -3,17 +3,15 @@
  */
 
 import { assertEquals } from '@std/assert';
-import { fromFileUrl } from '@std/path';
-import { createTestRepo, run } from '../../tests/e2e/test_helpers.ts';
-
-const MAIN = fromFileUrl(new URL('./main.ts', import.meta.url));
+import { createTestRepo, plsCommand, run } from '../../tests/e2e/test_helpers.ts';
 
 async function pls(
   cwd: string,
   args: string[],
 ): Promise<{ code: number; stdout: string; stderr: string }> {
-  const { code, stdout, stderr } = await new Deno.Command(Deno.execPath(), {
-    args: ['run', '-A', MAIN, ...args],
+  const [program, ...command] = plsCommand();
+  const { code, stdout, stderr } = await new Deno.Command(program, {
+    args: [...command, ...args],
     cwd,
     env: { NO_COLOR: '1' },
     stdout: 'piped',

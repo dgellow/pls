@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Signs a macOS single executable from scripts/build_npm.ts with an ad-hoc
+# signature. Building it removes the signature of Node's binary, and macOS on
+# Apple Silicon does not run unsigned executables. Runs on macOS, where Apple's
+# codesign is.
+#
+#   scripts/sign_macos npm/pls-darwin-arm64/bin/pls
+
+if [ "$#" -ne 1 ]; then
+    echo "Usage: scripts/sign_macos <executable>" >&2
+    exit 2
+fi
+
+codesign --sign - --force "$1"
+codesign --verify --strict --verbose=2 "$1"

@@ -180,10 +180,13 @@ export class GitHubSim {
       env: {
         HTTPS_PROXY: this.url,
         https_proxy: this.url,
-        // Go, rustls-native-certs and OpenSSL's default paths; git; the curl program.
+        // Go, rustls-native-certs and OpenSSL's default paths; git; the curl program;
+        // Deno; Node.
         SSL_CERT_FILE: this.caFile,
         GIT_SSL_CAINFO: this.caFile,
         CURL_CA_BUNDLE: this.caFile,
+        DENO_CERT: this.caFile,
+        NODE_EXTRA_CA_CERTS: this.caFile,
       },
     };
   }

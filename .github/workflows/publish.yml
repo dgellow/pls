@@ -24,13 +24,11 @@ jobs:
       - name: Publish to JSR
         run: deno publish
 
-  publish-npm:
-    name: Publish to npm
+  build-npm:
+    name: Build npm packages
     runs-on: ubuntu-latest
-
     permissions:
       contents: read
-      id-token: write
 
     steps:
       - uses: actions/checkout@v7
@@ -39,6 +37,74 @@ jobs:
         with:
           deno-version: v2.9.x
           cache: true
+
+      - name: Build npm packages
+        run: deno run -A scripts/build_npm.ts
+
+      - name: Run the linux-x64 executable
+        run: scripts/smoke_release ./npm/pls-linux-x64/bin/pls
+
+      # A tar file keeps the executable bits, which artifacts drop.
+      - name: Pack the build
+        run: tar -cf npm.tar npm
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: npm-build
+          path: npm.tar
+          retention-days: 1
+
+  # Building removes the signature of Node's macOS binary, and macOS on Apple
+  # Silicon does not run unsigned executables: sign it with Apple's codesign.
+  sign-macos:
+    name: Sign the macOS executable
+    needs: build-npm
+    runs-on: macos-latest
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: npm-build
+
+      - name: Sign
+        run: |
+          tar -xf npm.tar
+          scripts/sign_macos npm/pls-darwin-arm64/bin/pls
+          scripts/smoke_release npm/pls-darwin-arm64/bin/pls
+          tar -cf pls-darwin-arm64.tar npm/pls-darwin-arm64/bin/pls
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pls-darwin-arm64-signed
+          path: pls-darwin-arm64.tar
+          retention-days: 1
+
+  publish-npm:
+    name: Publish to npm
+    needs: sign-macos
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: npm-build
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: pls-darwin-arm64-signed
+
+      - name: Unpack the build, with the signed macOS executable
+        run: |
+          tar -xf npm.tar
+          tar -xf pls-darwin-arm64.tar
 
       - name: Setup Node.js
         # v6, not v7: v7 no longer exports a placeholder NODE_AUTH_TOKEN, and
@@ -54,9 +120,6 @@ jobs:
       # fails (npm 12 refuses Node 20). ci.yml runs the same step on every PR.
       - name: Update npm
         run: npm install -g npm@12 && npm --version
-
-      - name: Build npm packages
-        run: deno run -A scripts/build_npm.ts
 
       - name: Publish @dgellow/pls-linux-x64
         run: npm publish --access public --provenance
