@@ -78,14 +78,6 @@ jobs:
           # A user's NODE_OPTIONS must not reach pls.
           NODE_OPTIONS='--require ./no-such-file.js' ./npm/pls-linux-x64/bin/pls --version
 
-      # The tests that start pls as a process, with the executable instead of the
-      # source: local releases, and prep, sync and release against the simulated
-      # GitHub at api.github.com through HTTPS_PROXY.
-      - name: Run the process tests against the executable
-        run: |
-          PLS_COMMAND="[\"$PWD/npm/pls-linux-x64/bin/pls\"]" ./scripts/test \
-            src/cli/main_test.ts tests/e2e/json_output_test.ts tests/e2e/workspace_test.ts
-
       - name: Test npm install
         run: |
           cd /tmp
@@ -99,6 +91,22 @@ jobs:
           for dir in npm/*/; do
             (cd "$dir" && npm pack --dry-run)
           done
+
+      # The process tests run on Node 26, the release of the executables
+      # (NODE_VERSION in scripts/build_npm.ts). From here on it is the Node on PATH.
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '26.13.1'
+          package-manager-cache: false
+
+      - name: Install the test dependencies
+        run: npm ci
+
+      # The tests that start pls as a process, with the executable instead of the
+      # source: local releases, and prep, sync and release against the simulated
+      # GitHub at api.github.com through HTTPS_PROXY.
+      - name: Run the process tests against the executable
+        run: PLS_COMMAND="[\"$PWD/npm/pls-linux-x64/bin/pls\"]" scripts/test_node
 
       - uses: actions/upload-artifact@v7
         with:
@@ -136,10 +144,15 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # The Node that runs the npm wrapper, and on darwin-x64 pls itself.
       - uses: actions/setup-node@v6
         with:
           node-version: ${{ matrix.node }}
           package-manager-cache: false
+
+      - name: Remember the Node that runs the wrapper
+        shell: bash
+        run: echo "WRAPPER_NODE=$(node -p process.execPath)" >> "$GITHUB_ENV"
 
       - uses: actions/download-artifact@v8
         with:
@@ -159,18 +172,45 @@ jobs:
           "npm/${{ matrix.package }}/bin/${{ matrix.binary }}" --version
           "npm/${{ matrix.package }}/bin/${{ matrix.binary }}" --help
 
-      - name: Release a scratch repository with the binary
-        if: matrix.package != 'pls-darwin-x64'
-        shell: bash
-        run: scripts/smoke_release "npm/${{ matrix.package }}/bin/${{ matrix.binary }}"
-
       # From the tarballs `npm publish` would upload. Relative paths: bash on
       # Windows reads the backslashes of $RUNNER_TEMP as escapes.
-      - name: Install the tarballs and release a scratch repository
+      - name: Install the tarballs
         shell: bash
         run: |
           mkdir -p .smoke/tgz .smoke/app
           (cd npm/pls && npm pack --pack-destination ../../.smoke/tgz)
           (cd "npm/${{ matrix.package }}" && npm pack --pack-destination ../../.smoke/tgz)
           (cd .smoke/app && npm init -y > /dev/null && npm install ../tgz/*.tgz && npx pls --version)
-          scripts/smoke_release node .smoke/app/node_modules/@dgellow/pls/pls.js
+
+      # The tests run on Node 26 (NODE_VERSION in scripts/build_npm.ts), whatever
+      # Node runs the wrapper. From here on it is the Node on PATH.
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '26.13.1'
+          package-manager-cache: false
+
+      - name: Install the test dependencies
+        run: npm ci
+
+      # The tests that start pls as a process, with pls as npm installs it: local
+      # releases, and prep, sync and release against the simulated GitHub at
+      # api.github.com through HTTPS_PROXY. PLS_COMMAND names files by absolute
+      # path, which node writes in the platform's form.
+      - name: Run the process tests with the npm wrapper
+        shell: bash
+        run: |
+          PLS_COMMAND="$(node -p 'JSON.stringify([process.env.WRAPPER_NODE, path.resolve(".smoke/app/node_modules/@dgellow/pls/pls.js")])')"
+          export PLS_COMMAND
+          echo "PLS_COMMAND=$PLS_COMMAND"
+          scripts/test_node
+
+      - name: Run the process tests with the executable
+        if: matrix.package != 'pls-darwin-x64'
+        shell: bash
+        env:
+          EXECUTABLE: .smoke/app/node_modules/@dgellow/${{ matrix.package }}/bin/${{ matrix.binary }}
+        run: |
+          PLS_COMMAND="$(node -p 'JSON.stringify([path.resolve(process.env.EXECUTABLE)])')"
+          export PLS_COMMAND
+          echo "PLS_COMMAND=$PLS_COMMAND"
+          scripts/test_node
