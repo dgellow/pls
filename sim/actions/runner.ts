@@ -17,6 +17,10 @@
  * - `[skip ci]` in the head commit message suppresses push runs.
  */
 
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import process from 'node:process';
 import type { CallRecord, Endpoints, GitHubSim } from '../github/server.ts';
 import type { Permission, Repo, SimEvent, Token } from '../github/model.ts';
 import { runShell, type ShellResult } from './shell.ts';
@@ -322,12 +326,12 @@ export class Runner {
       { metadata: 'read', contents: 'read', ...(workflow.permissions ?? {}) },
       run.id,
     );
-    const workspace = await Deno.makeTempDir({ prefix: 'pls-sim-workspace-' });
-    const home = await Deno.makeTempDir({ prefix: 'pls-sim-home-' });
-    const temp = await Deno.makeTempDir({ prefix: 'pls-sim-runner-temp-' });
+    const workspace = await mkdtemp(join(tmpdir(), 'pls-sim-workspace-'));
+    const home = await mkdtemp(join(tmpdir(), 'pls-sim-home-'));
+    const temp = await mkdtemp(join(tmpdir(), 'pls-sim-runner-temp-'));
     const outputFile = `${temp}/github_output`;
     const eventFile = `${temp}/event.json`;
-    await Deno.writeTextFile(eventFile, JSON.stringify(run.trigger.payload));
+    await writeFile(eventFile, JSON.stringify(run.trigger.payload));
 
     const e = run.trigger;
     const pr = e.payload.pull_request as
@@ -348,7 +352,7 @@ export class Runner {
     run.sha = sha;
 
     const env: Record<string, string> = {
-      PATH: Deno.env.get('PATH') ?? '/usr/bin:/bin',
+      PATH: process.env.PATH ?? '/usr/bin:/bin',
       HOME: home,
       LANG: 'C.UTF-8',
       NO_PROXY: '127.0.0.1,localhost',
@@ -378,7 +382,7 @@ export class Runner {
       ...this.endpoints.env,
       ...this.baseEnv,
     };
-    await Deno.writeTextFile(outputFile, '');
+    await writeFile(outputFile, '');
 
     // A secret that holds a token (a PAT) is given to the run as a copy bound to it: same
     // owner, kind and permissions, so it is allowed and refused exactly the same, and the
@@ -462,14 +466,14 @@ export class Runner {
       }
       const stepEnv = { ...env };
       for (const [k, v] of Object.entries(step.env ?? {})) stepEnv[k] = resolve(v);
-      const before = await Deno.readTextFile(outputFile);
+      const before = await readFile(outputFile, 'utf8');
       const r = await this.sh(
         workspace,
         step.run,
         stepEnv,
         step.timeoutMs ?? this.defaultStepTimeoutMs,
       );
-      const after = await Deno.readTextFile(outputFile);
+      const after = await readFile(outputFile, 'utf8');
       if (step.id) run.outputs[step.id] = parseOutputs(after.slice(before.length));
       run.steps.push({
         name: step.name,
@@ -488,7 +492,7 @@ export class Runner {
     run.status = 'completed';
     run.conclusion = timedOut ? 'timed_out' : failed ? 'failure' : 'success';
     for (const dir of [workspace, home, temp]) {
-      await Deno.remove(dir, { recursive: true }).catch(() => {});
+      await rm(dir, { recursive: true }).catch(() => {});
     }
     return run;
   }
