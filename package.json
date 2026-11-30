@@ -1,0 +1,10 @@
+{
+  "name": "@dgellow/pls",
+  "version": "0.10.0",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@std/jsonc": "npm:@jsr/std__jsonc@1.0.3",
+    "@std/path": "npm:@jsr/std__path@1.1.3"
+  }
+}
