@@ -123,13 +123,20 @@ export function branchName(name: string): string {
 }
 
 export class ApiError extends Error {
+  status: number;
+  errors?: unknown[];
+  headers: Record<string, string>;
+
   constructor(
-    public status: number,
+    status: number,
     message: string,
-    public errors?: unknown[],
-    public headers: Record<string, string> = {},
+    errors?: unknown[],
+    headers: Record<string, string> = {},
   ) {
     super(message);
+    this.status = status;
+    this.errors = errors;
+    this.headers = headers;
   }
 }
 
@@ -149,12 +156,17 @@ export class Repo {
   nextNumber = 1;
   nextId = 1000;
 
-  constructor(
-    public readonly owner: string,
-    public readonly name: string,
-    public readonly git: BareRepo,
-    public settings: RepoSettings,
-  ) {}
+  readonly owner: string;
+  readonly name: string;
+  readonly git: BareRepo;
+  settings: RepoSettings;
+
+  constructor(owner: string, name: string, git: BareRepo, settings: RepoSettings) {
+    this.owner = owner;
+    this.name = name;
+    this.git = git;
+    this.settings = settings;
+  }
 
   get full(): string {
     return `${this.owner}/${this.name}`;
@@ -212,7 +224,11 @@ export class Model {
     return Math.floor(this.clockMs / 1000);
   }
 
-  constructor(public readonly root: string) {}
+  readonly root: string;
+
+  constructor(root: string) {
+    this.root = root;
+  }
 
   // --- actors ---
 

@@ -41,8 +41,13 @@ const decoder = new TextDecoder();
 const encoder = new TextEncoder();
 
 export class GitError extends Error {
-  constructor(public args: string[], public result: GitResult) {
+  args: string[];
+  result: GitResult;
+
+  constructor(args: string[], result: GitResult) {
     super(`git ${args.join(' ')} failed (${result.code}): ${result.stderr.trim()}`);
+    this.args = args;
+    this.result = result;
   }
 }
 
@@ -50,7 +55,11 @@ export class BareRepo {
   /** Source of dates for objects created without an explicit one. */
   clock: () => string = () => new Date().toISOString();
 
-  constructor(public readonly dir: string) {}
+  readonly dir: string;
+
+  constructor(dir: string) {
+    this.dir = dir;
+  }
 
   static async init(dir: string, defaultBranch: string): Promise<BareRepo> {
     await Deno.mkdir(dir, { recursive: true });

@@ -59,7 +59,13 @@ export class World {
   private branchCounter = 0;
   notes: string[] = [];
 
-  private constructor(public readonly tool: Tool, public readonly options: WorldOptions) {}
+  readonly tool: Tool;
+  readonly options: WorldOptions;
+
+  private constructor(tool: Tool, options: WorldOptions) {
+    this.tool = tool;
+    this.options = options;
+  }
 
   static async create(tool: Tool, options: WorldOptions = {}): Promise<World> {
     const w = new World(tool, options);

@@ -116,7 +116,12 @@ export class Runner {
   /** Where steps find GitHub: GITHUB_API_URL and the others, and the checkout's remote. */
   endpoints: Endpoints;
 
-  constructor(private sim: GitHubSim, private repo: Repo) {
+  private sim: GitHubSim;
+  private repo: Repo;
+
+  constructor(sim: GitHubSim, repo: Repo) {
+    this.sim = sim;
+    this.repo = repo;
     this.endpoints = sim.endpoints('simulator');
     sim.model.on((e) => {
       if (e.repo === repo.full) this.onEvent(e);
