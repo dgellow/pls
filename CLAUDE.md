@@ -162,14 +162,16 @@ interface BranchSyncable {
   pushForceWithLease(remote: string, branch: string): Promise<boolean>;
 }
 
-// Structured error with code for programmatic handling
+// Structured error with code for programmatic handling. Fields are declared,
+// not constructor parameter properties: Node's type stripping rejects those.
 class PlsError extends Error {
-  constructor(
-    message: string,
-    public code: string,
-    public details?: unknown,
-  ) {
+  code: string;
+  details?: Record<string, unknown>;
+
+  constructor(message: string, code: string, details?: Record<string, unknown>) {
     super(message);
+    this.code = code;
+    this.details = details;
   }
 }
 ```
