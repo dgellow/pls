@@ -2,38 +2,40 @@
  * The CLI as a process: what it does with arguments it does not know.
  */
 
-import { assertEquals } from '@std/assert';
-import { createTestRepo, plsCommand, run } from '../../tests/e2e/test_helpers.ts';
+import assert from 'node:assert/strict';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import {
+  createTestRepo,
+  makeTempDir,
+  plsCommand,
+  removeDir,
+  run,
+  runProgram,
+} from '../../tests/e2e/test_helpers.ts';
 
 async function pls(
   cwd: string,
   args: string[],
 ): Promise<{ code: number; stdout: string; stderr: string }> {
   const [program, ...command] = plsCommand();
-  const { code, stdout, stderr } = await new Deno.Command(program, {
-    args: [...command, ...args],
-    cwd,
-    env: { NO_COLOR: '1' },
-    stdout: 'piped',
-    stderr: 'piped',
-  }).output();
-  const decoder = new TextDecoder();
-  return { code, stdout: decoder.decode(stdout), stderr: decoder.decode(stderr) };
+  return await runProgram(program, [...command, ...args], { cwd, env: { NO_COLOR: '1' } });
 }
 
 /** A repository with pls initialised at 1.2.2 and one feature commit to release. */
 async function releasableRepo(): Promise<{ dir: string; cleanup: () => Promise<void> }> {
   const { dir, cleanup } = await createTestRepo();
-  await Deno.writeTextFile(`${dir}/package.json`, '{ "name": "demo", "version": "1.2.2" }\n');
+  await writeFile(join(dir, 'package.json'), '{ "name": "demo", "version": "1.2.2" }\n');
   await run(dir, ['git', 'add', '-A']);
   await run(dir, ['git', 'commit', '-m', 'chore: init']);
 
   const init = await pls(dir, ['init', '--execute']);
-  assertEquals(init.code, 0, init.stderr);
+  assert.equal(init.code, 0, init.stderr);
   await run(dir, ['git', 'add', '-A']);
   await run(dir, ['git', 'commit', '-m', 'chore: initialize pls']);
 
-  await Deno.writeTextFile(`${dir}/a.txt`, 'a\n');
+  await writeFile(join(dir, 'a.txt'), 'a\n');
   await run(dir, ['git', 'add', '-A']);
   await run(dir, ['git', 'commit', '-m', 'feat: add a']);
   return { dir, cleanup };
@@ -47,7 +49,7 @@ async function state(dir: string): Promise<{ head: string; tags: string; dirty: 
   };
 }
 
-Deno.test('cli: arguments it does not know', async (t) => {
+test('cli: arguments it does not know', async (t) => {
   const { dir, cleanup } = await releasableRepo();
   try {
     const before = await state(dir);
@@ -74,38 +76,38 @@ Deno.test('cli: arguments it does not know', async (t) => {
     ];
 
     for (const [args, message] of refused) {
-      await t.step(`refuses \`pls ${args.join(' ')}\` and changes nothing`, async () => {
+      await t.test(`refuses \`pls ${args.join(' ')}\` and changes nothing`, async () => {
         const result = await pls(dir, args);
-        assertEquals(result.code, 1, result.stdout + result.stderr);
-        assertEquals(result.stderr.includes(`❌ ${message}`), true, result.stderr);
-        assertEquals(await state(dir), before);
+        assert.equal(result.code, 1, result.stdout + result.stderr);
+        assert.equal(result.stderr.includes(`❌ ${message}`), true, result.stderr);
+        assert.deepEqual(await state(dir), before);
       });
     }
 
-    await t.step('still makes the release when the arguments are right', async () => {
+    await t.test('still makes the release when the arguments are right', async () => {
       const result = await pls(dir, ['--execute']);
-      assertEquals(result.code, 0, result.stderr);
-      assertEquals(result.stdout.includes('Released v1.3.0'), true, result.stdout);
-      assertEquals((await state(dir)).tags, 'v1.2.2\nv1.3.0');
+      assert.equal(result.code, 0, result.stderr);
+      assert.equal(result.stdout.includes('Released v1.3.0'), true, result.stdout);
+      assert.equal((await state(dir)).tags, 'v1.2.2\nv1.3.0');
     });
   } finally {
     await cleanup();
   }
 });
 
-Deno.test('cli: where it is started', async (t) => {
+test('cli: where it is started', async (t) => {
   const { dir, cleanup } = await releasableRepo();
-  const outside = await Deno.makeTempDir({ prefix: 'pls-test-outside-' });
+  const outside = await makeTempDir('pls-test-outside-');
 
   try {
-    await t.step('a subdirectory of the repository works like its root', async () => {
-      await Deno.mkdir(`${dir}/src/deep`, { recursive: true });
-      const result = await pls(`${dir}/src/deep`, []);
-      assertEquals(result.code, 0, result.stderr);
-      assertEquals(result.stdout.includes('1.2.2 → 1.3.0'), true, result.stdout);
+    await t.test('a subdirectory of the repository works like its root', async () => {
+      await mkdir(join(dir, 'src', 'deep'), { recursive: true });
+      const result = await pls(join(dir, 'src', 'deep'), []);
+      assert.equal(result.code, 0, result.stderr);
+      assert.equal(result.stdout.includes('1.2.2 → 1.3.0'), true, result.stdout);
     });
 
-    await t.step('outside a repository, every command says so', async () => {
+    await t.test('outside a repository, every command says so', async () => {
       for (
         const args of [[], ['init'], ['prep'], ['sync', '--pr=1'], ['release'], [
           'transition',
@@ -113,8 +115,8 @@ Deno.test('cli: where it is started', async (t) => {
         ]]
       ) {
         const result = await pls(outside, args);
-        assertEquals(result.code, 1, args.join(' '));
-        assertEquals(
+        assert.equal(result.code, 1, args.join(' '));
+        assert.equal(
           result.stderr.includes('❌ Not in a git repository'),
           true,
           `pls ${args.join(' ')}: ${result.stdout}${result.stderr}`,
@@ -123,36 +125,36 @@ Deno.test('cli: where it is started', async (t) => {
     });
   } finally {
     await cleanup();
-    await Deno.remove(outside, { recursive: true });
+    await removeDir(outside);
   }
 });
 
-Deno.test('cli: the output names the workspace members that get the version', async (t) => {
+test('cli: the output names the workspace members that get the version', async (t) => {
   const { dir, cleanup } = await releasableRepo();
 
   try {
-    await t.step('outside a workspace, no line', async () => {
+    await t.test('outside a workspace, no line', async () => {
       const result = await pls(dir, []);
-      assertEquals(result.code, 0, result.stderr);
-      assertEquals(result.stdout.includes('Workspace'), false, result.stdout);
+      assert.equal(result.code, 0, result.stderr);
+      assert.equal(result.stdout.includes('Workspace'), false, result.stdout);
     });
 
-    await t.step('in a workspace, one line with the member manifests', async () => {
-      await Deno.writeTextFile(
-        `${dir}/package.json`,
+    await t.test('in a workspace, one line with the member manifests', async () => {
+      await writeFile(
+        join(dir, 'package.json'),
         '{ "name": "demo", "version": "1.2.2", "workspaces": ["packages/*"] }\n',
       );
       for (const name of ['api', 'web']) {
-        await Deno.mkdir(`${dir}/packages/${name}`, { recursive: true });
-        await Deno.writeTextFile(
-          `${dir}/packages/${name}/package.json`,
+        await mkdir(join(dir, 'packages', name), { recursive: true });
+        await writeFile(
+          join(dir, 'packages', name, 'package.json'),
           '{ "version": "1.2.2" }\n',
         );
       }
 
       const result = await pls(dir, []);
-      assertEquals(result.code, 0, result.stderr);
-      assertEquals(
+      assert.equal(result.code, 0, result.stderr);
+      assert.equal(
         result.stdout.includes(
           'Commits: 2\nWorkspace members: packages/api/package.json, packages/web/package.json\n',
         ),
@@ -161,19 +163,19 @@ Deno.test('cli: the output names the workspace members that get the version', as
       );
     });
 
-    await t.step('init names them too', async () => {
+    await t.test('init names them too', async () => {
       const fresh = await createTestRepo();
       try {
-        await Deno.writeTextFile(
-          `${fresh.dir}/deno.json`,
+        await writeFile(
+          join(fresh.dir, 'deno.json'),
           '{\n  // the root\n  "version": "0.4.0",\n  "workspace": ["./core"],\n}\n',
         );
-        await Deno.mkdir(`${fresh.dir}/core`);
-        await Deno.writeTextFile(`${fresh.dir}/core/deno.json`, '{ "version": "0.1.0" }\n');
+        await mkdir(join(fresh.dir, 'core'));
+        await writeFile(join(fresh.dir, 'core', 'deno.json'), '{ "version": "0.1.0" }\n');
 
         const result = await pls(fresh.dir, ['init']);
-        assertEquals(result.code, 0, result.stderr);
-        assertEquals(
+        assert.equal(result.code, 0, result.stderr);
+        assert.equal(
           result.stdout.includes('Version: 0.4.0\nWorkspace members: core/deno.json\n'),
           true,
           result.stdout,
@@ -187,86 +189,86 @@ Deno.test('cli: the output names the workspace members that get the version', as
   }
 });
 
-Deno.test('cli: an error is printed once', async () => {
+test('cli: an error is printed once', async () => {
   // A release with --push in a repository without a remote: git fails, and
   // its output must appear one time, not again as a dump of the error's fields.
   const { dir, cleanup } = await releasableRepo();
 
   try {
     const result = await pls(dir, ['--execute', '--push']);
-    assertEquals(result.code, 1, result.stdout);
-    assertEquals(
+    assert.equal(result.code, 1, result.stdout);
+    assert.equal(
       result.stderr.includes('❌ Released v1.3.0 in this repository'),
       true,
       result.stderr,
     );
-    assertEquals(result.stderr.split("'origin' does not appear").length - 1, 1, result.stderr);
-    assertEquals(result.stderr.includes('Details:'), false, result.stderr);
+    assert.equal(result.stderr.split("'origin' does not appear").length - 1, 1, result.stderr);
+    assert.equal(result.stderr.includes('Details:'), false, result.stderr);
   } finally {
     await cleanup();
   }
 });
 
-Deno.test('cli: --json-output', async (t) => {
+test('cli: --json-output', async (t) => {
   const { dir, cleanup } = await releasableRepo();
 
   try {
-    await t.step('creates the directory of the file', async () => {
+    await t.test('creates the directory of the file', async () => {
       const result = await pls(dir, ['--json-output', 'out/deep/result.json']);
-      assertEquals(result.code, 0, result.stderr);
-      const written = JSON.parse(await Deno.readTextFile(`${dir}/out/deep/result.json`));
-      assertEquals(written.dryRun, true);
-      assertEquals(written.version, '1.3.0');
+      assert.equal(result.code, 0, result.stderr);
+      const written = JSON.parse(await readFile(join(dir, 'out', 'deep', 'result.json'), 'utf8'));
+      assert.equal(written.dryRun, true);
+      assert.equal(written.version, '1.3.0');
     });
 
-    await t.step('says what happened when the file cannot be written', async () => {
+    await t.test('says what happened when the file cannot be written', async () => {
       // package.json is a file, so nothing can be written below it.
       const result = await pls(dir, ['--json-output', 'package.json/result.json']);
-      assertEquals(result.code, 1, result.stdout);
-      assertEquals(
+      assert.equal(result.code, 1, result.stdout);
+      assert.equal(
         result.stderr.includes('❌ Could not write the JSON result to "package.json/result.json"'),
         true,
         result.stderr,
       );
-      assertEquals(result.stderr.includes('The command itself has finished'), true, result.stderr);
+      assert.equal(result.stderr.includes('The command itself has finished'), true, result.stderr);
     });
 
-    await t.step('a failed command writes its error code to the file', async () => {
-      await Deno.writeTextFile(`${dir}/package.json`, '{ broken');
+    await t.test('a failed command writes its error code to the file', async () => {
+      await writeFile(join(dir, 'package.json'), '{ broken');
       const result = await pls(dir, ['--json-output', 'failed.json']);
-      assertEquals(result.code, 1, result.stdout);
-      const written = JSON.parse(await Deno.readTextFile(`${dir}/failed.json`));
-      assertEquals(written.error.code, 'MANIFEST_INVALID');
-      assertEquals(written.error.details.path, 'package.json');
-      assertEquals(written.error.message.startsWith('package.json is not valid JSON'), true);
+      assert.equal(result.code, 1, result.stdout);
+      const written = JSON.parse(await readFile(join(dir, 'failed.json'), 'utf8'));
+      assert.equal(written.error.code, 'MANIFEST_INVALID');
+      assert.equal(written.error.details.path, 'package.json');
+      assert.equal(written.error.message.startsWith('package.json is not valid JSON'), true);
       await run(dir, ['git', 'checkout', '--', 'package.json']);
     });
 
-    await t.step('also when the arguments are refused', async () => {
+    await t.test('also when the arguments are refused', async () => {
       const result = await pls(dir, ['prep', '--bogus', '--json-output=refused.json']);
-      assertEquals(result.code, 1, result.stdout);
-      const written = JSON.parse(await Deno.readTextFile(`${dir}/refused.json`));
-      assertEquals(written.error.code, 'UNKNOWN_OPTION');
+      assert.equal(result.code, 1, result.stdout);
+      const written = JSON.parse(await readFile(join(dir, 'refused.json'), 'utf8'));
+      assert.equal(written.error.code, 'UNKNOWN_OPTION');
     });
   } finally {
     await cleanup();
   }
 });
 
-Deno.test('cli: --execute on the commands that have no dry run', async (t) => {
+test('cli: --execute on the commands that have no dry run', async (t) => {
   const { dir, cleanup } = await createTestRepo();
   try {
     // Past argument parsing, both stop at the first thing they need and do not have.
-    await t.step('sync takes it', async () => {
+    await t.test('sync takes it', async () => {
       const result = await pls(dir, ['sync', '--execute']);
-      assertEquals(result.code, 1);
-      assertEquals(result.stderr.includes('PR number required'), true, result.stderr);
+      assert.equal(result.code, 1);
+      assert.equal(result.stderr.includes('PR number required'), true, result.stderr);
     });
 
-    await t.step('release takes it', async () => {
+    await t.test('release takes it', async () => {
       const result = await pls(dir, ['release', '--execute', '--help']);
-      assertEquals(result.code, 0, result.stderr);
-      assertEquals(result.stdout.includes('pls release'), true, result.stdout);
+      assert.equal(result.code, 0, result.stderr);
+      assert.equal(result.stdout.includes('pls release'), true, result.stdout);
     });
   } finally {
     await cleanup();
