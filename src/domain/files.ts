@@ -21,7 +21,7 @@ export interface BuildFilesInput {
   from: string;
   /** Bump type */
   type: 'major' | 'minor' | 'patch' | 'transition';
-  /** Project manifests to update (deno.json, package.json, etc.) */
+  /** Project manifests and npm lockfiles to update (deno.json, package.json, package-lock.json) */
   manifests: UpdatableManifest[];
   /** Current versions.json content (if exists) */
   versionsJson: string | null;
@@ -44,9 +44,9 @@ export interface BuildFilesOutput {
 export function buildReleaseFiles(input: BuildFilesInput): BuildFilesOutput {
   const files: FileChanges = new Map();
 
-  // 1. Update project manifests (deno.json, package.json, etc.)
+  // 1. Update project manifests and npm lockfiles (deno.json, package.json, package-lock.json)
   for (const manifest of input.manifests) {
-    const updated = updateManifestVersion(manifest.path, manifest.content, input.version);
+    const updated = updateManifestVersion(manifest, input.version);
     files.set(manifest.path, updated);
   }
 

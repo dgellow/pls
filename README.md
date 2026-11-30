@@ -192,7 +192,8 @@ Configure during init or add to `.pls/versions.json`:
 
 A workspace is released in lockstep: one version for the whole repository. Every release gives each
 member the new version, in its `deno.json` and `package.json` (whichever it has), the same way as
-the manifests at the root.
+the manifests at the root. npm's lockfile at the root (`package-lock.json`, `npm-shrinkwrap.json`)
+gets the new version of the root package and of each member, as `npm install` would write it.
 
 pls reads the members from the root manifests:
 

@@ -27,6 +27,7 @@ function commit(description: string): Commit {
 /**
  * A repository at 1.0.0 whose base branch points at each of `tips` in turn,
  * one per time prep asks. `history` maps a tip to the commits since v1.0.0.
+ * The files it holds besides .pls/versions.json go in `files`.
  */
 function fixture(
   tips: string[],
@@ -37,7 +38,8 @@ function fixture(
   const comments: string[] = [];
   const asked: string[] = [];
   const reads: Array<string | undefined> = [];
-  const commits: Array<{ parent: string; changelog: string }> = [];
+  const files = new Map<string, string>();
+  const commits: Array<{ parent: string; changelog: string; files: FileChanges }> = [];
   const branchUpdates: string[] = [];
   const prBodies: string[] = [];
   let tipCalls = 0;
@@ -55,7 +57,7 @@ function fixture(
     getBranchRevision: () => Promise.resolve(tips[Math.min(tipCalls++, tips.length - 1)]),
     readFile: (path: string, ref?: string) => {
       reads.push(ref);
-      return Promise.resolve(path === '.pls/versions.json' ? VERSIONS : null);
+      return Promise.resolve(path === '.pls/versions.json' ? VERSIONS : files.get(path) ?? null);
     },
     getTag: () =>
       Promise.resolve({
@@ -82,8 +84,8 @@ function fixture(
       comments.push(body);
       return Promise.resolve();
     },
-    commit: (files: FileChanges, _message: string, parent: string) => {
-      commits.push({ parent, changelog: files.get('CHANGELOG.md') ?? '' });
+    commit: (changes: FileChanges, _message: string, parent: string) => {
+      commits.push({ parent, changelog: changes.get('CHANGELOG.md') ?? '', files: changes });
       return Promise.resolve(`release-on-${parent}`);
     },
     ensureBranch: (_branch: string, rev: string) => {
@@ -102,10 +104,25 @@ function fixture(
     },
   } as unknown as CodeHost;
 
-  return { repo, host, asked, reads, commits, branchUpdates, prBodies, comments };
+  return { repo, host, files, asked, reads, commits, branchUpdates, prBodies, comments };
 }
 
 const options = { baseBranch: 'main', releaseBranch: 'pls-release', dryRun: false };
+
+Deno.test('prepWorkflow: the release commit has the manifests and the npm lockfile', async () => {
+  const f = fixture(['c1'], { c1: [commit('add export command')] });
+  const lockfile = '{\n  "name": "app",\n  "version": "1.0.0",\n  "lockfileVersion": 3,\n' +
+    '  "requires": true,\n  "packages": {\n    "": {\n      "name": "app",\n' +
+    '      "version": "1.0.0"\n    }\n  }\n}\n';
+  f.files.set('package.json', '{\n  "name": "app",\n  "version": "1.0.0"\n}\n');
+  f.files.set('package-lock.json', lockfile);
+
+  await prepWorkflow(f.repo, f.host, options);
+
+  const released = f.commits[0].files;
+  assertEquals(released.get('package.json'), '{\n  "name": "app",\n  "version": "1.1.0"\n}\n');
+  assertEquals(released.get('package-lock.json'), lockfile.replaceAll('1.0.0', '1.1.0'));
+});
 
 Deno.test('prepWorkflow and a moving base branch', async (t) => {
   await t.step('reads and builds on one commit of the base branch', async () => {

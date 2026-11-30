@@ -719,52 +719,96 @@ Deno.test('a release of a Deno workspace', async (t) => {
   }
 });
 
-Deno.test('a release of an npm workspace with "packages/*"', async (t) => {
-  await t.step('every package.json gets the version; a directory without one is left', async () => {
-    const { dir, git, cleanup } = await createTestRepo();
-
-    try {
-      await git.writeFile(
-        'package.json',
-        '{\n  "name": "acme",\n  "private": true,\n  "version": "2.3.0",\n' +
-          '  "workspaces": ["packages/*"]\n}\n',
-      );
-      await git.writeFile(
-        'packages/web/package.json',
-        '{\n  "name": "@acme/web",\n  "version": "2.3.0"\n}\n',
-      );
-      await git.writeFile(
-        'packages/api/package.json',
-        '{\n  "name": "@acme/api",\n  "version": "2.2.0"\n}\n',
-      );
-      const fixtures = '{ "version": "9.9.9" }\n';
-      await git.writeFile('packages/fixtures/data.json', fixtures);
-      await setupVersionedRepo(git, '2.3.0');
-      await git.writeFile('packages/web/index.js', 'export {};\n');
-      await git.commitAll('fix(web): handle empty input');
-
-      const result = await localReleaseWorkflow(git, { dryRun: false, push: false });
-
-      assertEquals(result.version, '2.3.1');
-      assertEquals(result.workspaceManifests, [
-        'packages/api/package.json',
-        'packages/web/package.json',
-      ]);
-      for (
-        const path of ['package.json', 'packages/api/package.json', 'packages/web/package.json']
-      ) {
-        assertEquals(await versionOf(git, path), '2.3.1', path);
-      }
-      assertEquals(await git.readFile('packages/fixtures/data.json'), fixtures);
-      assertEquals(await releaseCommitPaths(dir), [
-        '.pls/versions.json',
-        'CHANGELOG.md',
-        'package.json',
-        'packages/api/package.json',
-        'packages/web/package.json',
-      ]);
-    } finally {
-      await cleanup();
+/** The lockfile npm 10.9.9 writes for the workspace below (checked on 2026-11-30). */
+const NPM_WORKSPACE_LOCKFILE = `{
+  "name": "acme",
+  "version": "2.3.0",
+  "lockfileVersion": 3,
+  "requires": true,
+  "packages": {
+    "": {
+      "name": "acme",
+      "version": "2.3.0",
+      "workspaces": [
+        "packages/*"
+      ]
+    },
+    "node_modules/@acme/api": {
+      "resolved": "packages/api",
+      "link": true
+    },
+    "node_modules/@acme/web": {
+      "resolved": "packages/web",
+      "link": true
+    },
+    "packages/api": {
+      "name": "@acme/api",
+      "version": "2.2.0"
+    },
+    "packages/web": {
+      "name": "@acme/web",
+      "version": "2.3.0"
     }
-  });
+  }
+}
+`;
+
+Deno.test('a release of an npm workspace with "packages/*"', async (t) => {
+  await t.step(
+    'every package.json and package-lock.json get the version; a directory without one is left',
+    async () => {
+      const { dir, git, cleanup } = await createTestRepo();
+
+      try {
+        await git.writeFile(
+          'package.json',
+          '{\n  "name": "acme",\n  "private": true,\n  "version": "2.3.0",\n' +
+            '  "workspaces": ["packages/*"]\n}\n',
+        );
+        await git.writeFile(
+          'packages/web/package.json',
+          '{\n  "name": "@acme/web",\n  "version": "2.3.0"\n}\n',
+        );
+        await git.writeFile(
+          'packages/api/package.json',
+          '{\n  "name": "@acme/api",\n  "version": "2.2.0"\n}\n',
+        );
+        const fixtures = '{ "version": "9.9.9" }\n';
+        await git.writeFile('packages/fixtures/data.json', fixtures);
+        await git.writeFile('package-lock.json', NPM_WORKSPACE_LOCKFILE);
+        await setupVersionedRepo(git, '2.3.0');
+        await git.writeFile('packages/web/index.js', 'export {};\n');
+        await git.commitAll('fix(web): handle empty input');
+
+        const result = await localReleaseWorkflow(git, { dryRun: false, push: false });
+
+        assertEquals(result.version, '2.3.1');
+        assertEquals(result.workspaceManifests, [
+          'packages/api/package.json',
+          'packages/web/package.json',
+        ]);
+        for (
+          const path of ['package.json', 'packages/api/package.json', 'packages/web/package.json']
+        ) {
+          assertEquals(await versionOf(git, path), '2.3.1', path);
+        }
+        assertEquals(await git.readFile('packages/fixtures/data.json'), fixtures);
+        // As npm writes it once the package.json files are at 2.3.1.
+        assertEquals(
+          await git.readFile('package-lock.json'),
+          NPM_WORKSPACE_LOCKFILE.replace(/"version": "2\.[23]\.0"/g, '"version": "2.3.1"'),
+        );
+        assertEquals(await releaseCommitPaths(dir), [
+          '.pls/versions.json',
+          'CHANGELOG.md',
+          'package-lock.json',
+          'package.json',
+          'packages/api/package.json',
+          'packages/web/package.json',
+        ]);
+      } finally {
+        await cleanup();
+      }
+    },
+  );
 });

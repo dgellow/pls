@@ -11,6 +11,7 @@ import {
   type UpdatableManifest,
   updateJsonVersion,
   updateManifestVersion,
+  updateNpmLockfileVersion,
   workspaceManifestPaths,
 } from './manifest.ts';
 
@@ -148,6 +149,49 @@ Deno.test('readUpdatableManifests', async (t) => {
   await t.step('returns empty when no manifests found', async () => {
     const { manifests } = await readManifests({});
     assertEquals(manifests.length, 0);
+  });
+});
+
+Deno.test('readUpdatableManifests: npm lockfiles', async (t) => {
+  await t.step('package-lock.json and npm-shrinkwrap.json, after the manifests', async () => {
+    const { manifests } = await readManifests({
+      'package.json': '{ "name": "app", "version": "1.0.0" }\n',
+      'package-lock.json': '{ "lockfileVersion": 3 }\n',
+      'npm-shrinkwrap.json': '{ "lockfileVersion": 3 }\n',
+    });
+
+    assertEquals(manifests.map((m) => [m.path, m.lockfilePackages]), [
+      ['package.json', undefined],
+      ['package-lock.json', ['']],
+      ['npm-shrinkwrap.json', ['']],
+    ]);
+    assertEquals(workspaceManifestPaths(manifests), []);
+  });
+
+  await t.step('the members with a package.json are entries of the lockfile', async () => {
+    const { manifests } = await readManifests({
+      'package.json': '{ "name": "root", "version": "1.0.0", "workspaces": ["packages/*"] }\n',
+      'package-lock.json': '{ "lockfileVersion": 3 }\n',
+      'packages/a/package.json': MEMBER,
+      'packages/b/deno.json': MEMBER,
+      'packages/c/deno.json': MEMBER,
+      'packages/c/package.json': MEMBER,
+    });
+
+    assertEquals(manifests.at(-1), {
+      path: 'package-lock.json',
+      content: '{ "lockfileVersion": 3 }\n',
+      lockfilePackages: ['', 'packages/a', 'packages/c'],
+    });
+  });
+
+  await t.step('none without a package.json at the root', async () => {
+    const { manifests } = await readManifests({
+      'deno.json': VERSION_1,
+      'package-lock.json': '{ "lockfileVersion": 3 }\n',
+    });
+
+    assertEquals(manifests.map((m) => m.path), ['deno.json']);
   });
 });
 
@@ -372,7 +416,7 @@ Deno.test('readUpdatableManifests: workspaces pls refuses', async (t) => {
 Deno.test('updateManifestVersion', async (t) => {
   await t.step('updates version in JSON manifest', () => {
     const content = JSON.stringify({ name: 'test', version: '1.0.0' }, null, 2);
-    const result = updateManifestVersion('deno.json', content, '2.0.0');
+    const result = updateManifestVersion({ path: 'deno.json', content }, '2.0.0');
     const parsed = JSON.parse(result);
 
     assertEquals(parsed.version, '2.0.0');
@@ -381,10 +425,181 @@ Deno.test('updateManifestVersion', async (t) => {
 
   await t.step('works for package.json', () => {
     const content = JSON.stringify({ name: 'test', version: '1.0.0' }, null, 2);
-    const result = updateManifestVersion('package.json', content, '2.0.0');
+    const result = updateManifestVersion({ path: 'package.json', content }, '2.0.0');
     const parsed = JSON.parse(result);
 
     assertEquals(parsed.version, '2.0.0');
+  });
+
+  await t.step('updates the entries of an npm lockfile', () => {
+    const content = '{\n  "name": "app",\n  "version": "1.0.0",\n  "lockfileVersion": 3,\n' +
+      '  "packages": {\n    "": {\n      "name": "app",\n      "version": "1.0.0"\n    }\n  }\n}\n';
+    const result = updateManifestVersion(
+      { path: 'package-lock.json', content, lockfilePackages: [''] },
+      '2.0.0',
+    );
+
+    assertEquals(result, content.replaceAll('1.0.0', '2.0.0'));
+  });
+});
+
+// The lockfiles below are as npm 10.9.9 writes them (`npm install --package-lock-only`),
+// before and after the change to the package.json files, checked on 2026-11-30.
+Deno.test('updateNpmLockfileVersion', async (t) => {
+  await t.step('a workspace: the root, the members, and a member without a version', () => {
+    const before = `{
+  "name": "root",
+  "version": "1.2.2",
+  "lockfileVersion": 3,
+  "requires": true,
+  "packages": {
+    "": {
+      "name": "root",
+      "version": "1.2.2",
+      "workspaces": [
+        "packages/*"
+      ]
+    },
+    "node_modules/@acme/a": {
+      "resolved": "packages/a",
+      "link": true
+    },
+    "node_modules/@acme/b": {
+      "resolved": "packages/b",
+      "link": true
+    },
+    "packages/a": {
+      "name": "@acme/a",
+      "version": "1.2.2"
+    },
+    "packages/b": {
+      "name": "@acme/b"
+    }
+  }
+}
+`;
+    const after = `{
+  "name": "root",
+  "version": "1.3.0",
+  "lockfileVersion": 3,
+  "requires": true,
+  "packages": {
+    "": {
+      "name": "root",
+      "version": "1.3.0",
+      "workspaces": [
+        "packages/*"
+      ]
+    },
+    "node_modules/@acme/a": {
+      "resolved": "packages/a",
+      "link": true
+    },
+    "node_modules/@acme/b": {
+      "resolved": "packages/b",
+      "link": true
+    },
+    "packages/a": {
+      "name": "@acme/a",
+      "version": "1.3.0"
+    },
+    "packages/b": {
+      "name": "@acme/b",
+      "version": "1.3.0"
+    }
+  }
+}
+`;
+    const packages = ['', 'packages/a', 'packages/b'];
+    assertEquals(updateNpmLockfileVersion('package-lock.json', before, '1.3.0', packages), after);
+  });
+
+  await t.step('a package.json that had no version: it goes after "name"', () => {
+    const before = `{
+  "name": "nov",
+  "lockfileVersion": 3,
+  "requires": true,
+  "packages": {
+    "": {
+      "name": "nov"
+    }
+  }
+}
+`;
+    const after = `{
+  "name": "nov",
+  "version": "1.0.0",
+  "lockfileVersion": 3,
+  "requires": true,
+  "packages": {
+    "": {
+      "name": "nov",
+      "version": "1.0.0"
+    }
+  }
+}
+`;
+    assertEquals(updateNpmLockfileVersion('package-lock.json', before, '1.0.0', ['']), after);
+  });
+
+  await t.step('dependencies keep their versions, also one equal to the release', () => {
+    const before = '{\n  "name": "app",\n  "version": "1.0.0",\n  "lockfileVersion": 3,\n' +
+      '  "packages": {\n    "": {\n      "name": "app",\n      "version": "1.0.0",\n' +
+      '      "dependencies": {\n        "dep": "^1.0.0"\n      }\n    },\n' +
+      '    "node_modules/dep": {\n      "version": "1.0.0"\n    },\n' +
+      '    "../shared": {\n      "name": "shared",\n      "version": "1.0.0"\n    }\n  }\n}\n';
+    const after = updateNpmLockfileVersion('package-lock.json', before, '2.0.0', ['']);
+
+    const lock = JSON.parse(after);
+    assertEquals(lock.version, '2.0.0');
+    assertEquals(lock.packages[''].version, '2.0.0');
+    assertEquals(lock.packages[''].dependencies, { dep: '^1.0.0' });
+    assertEquals(lock.packages['node_modules/dep'].version, '1.0.0');
+    assertEquals(lock.packages['../shared'].version, '1.0.0');
+  });
+
+  await t.step('lockfileVersion 1: the top-level version only', () => {
+    const before = '{\n  "name": "app",\n  "version": "1.0.0",\n  "lockfileVersion": 1,\n' +
+      '  "requires": true,\n  "dependencies": {\n    "dep": {\n      "version": "1.0.0"\n' +
+      '    }\n  }\n}\n';
+
+    assertEquals(
+      updateNpmLockfileVersion('package-lock.json', before, '2.0.0', ['']),
+      before.replace(
+        '"version": "1.0.0",\n  "lockfileVersion"',
+        '"version": "2.0.0",\n  "lockfileVersion"',
+      ),
+    );
+  });
+
+  await t.step('a member the lockfile does not have yet is left to npm', () => {
+    const before = '{\n  "name": "root",\n  "version": "1.0.0",\n  "lockfileVersion": 3,\n' +
+      '  "packages": {\n    "": {\n      "name": "root",\n      "version": "1.0.0"\n    }\n  }\n}\n';
+
+    assertEquals(
+      updateNpmLockfileVersion('package-lock.json', before, '2.0.0', ['', 'packages/new']),
+      before.replaceAll('1.0.0', '2.0.0'),
+    );
+  });
+
+  await t.step('tabs and CRLF line endings stay', () => {
+    const before = '{\r\n\t"name": "tab",\r\n\t"lockfileVersion": 3,\r\n\t"packages": {\r\n' +
+      '\t\t"": {\r\n\t\t\t"name": "tab"\r\n\t\t}\r\n\t}\r\n}\r\n';
+    const after = '{\r\n\t"name": "tab",\r\n\t"version": "1.0.0",\r\n\t"lockfileVersion": 3,\r\n' +
+      '\t"packages": {\r\n\t\t"": {\r\n\t\t\t"name": "tab",\r\n\t\t\t"version": "1.0.0"\r\n' +
+      '\t\t}\r\n\t}\r\n}\r\n';
+
+    assertEquals(updateNpmLockfileVersion('package-lock.json', before, '1.0.0', ['']), after);
+  });
+
+  await t.step('content that is not JSON stops the release', () => {
+    const error = assertThrows(
+      () => updateNpmLockfileVersion('package-lock.json', '{ "version": ', '2.0.0', ['']),
+      PlsError,
+    );
+
+    assertEquals(error.code, 'MANIFEST_INVALID');
+    assertStringIncludes(error.message, 'package-lock.json is not valid JSON');
   });
 });
 
