@@ -112,7 +112,6 @@ export class World {
     w.model.quiet = false;
     // Repository settings and rulesets apply from here on, not to the initial import.
     Object.assign(w.repo.settings, options.settings ?? {});
-    await w.model.writeRuleHook(w.repo);
     w.sim.calls = [];
     w.runner.workflows = tool.workflows(w, {
       token: 'GITHUB_TOKEN',

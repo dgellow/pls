@@ -246,10 +246,22 @@ test('sim: rulesets apply to git pushes and API writes alike', async () => {
   try {
     f.repo.settings.restrict_tag_creation = { pattern: /^v/, bypass: ['app'] };
     f.repo.settings.immutable_releases = true;
-    await f.sim.model.writeRuleHook(f.repo);
     await f.gitAll(['tag', 'v9.9.9']);
     const pushed = await f.git(['push', 'origin', 'v9.9.9']);
-    assert.ok(pushed.code !== 0 && pushed.out.includes('GH013'), pushed.out);
+    assert.notEqual(pushed.code, 0, pushed.out);
+    assert.match(
+      pushed.out,
+      /remote: error: GH013: Repository rule violations found for refs\/tags\/v9\.9\.9\.\s*\n/,
+    );
+    assert.match(
+      pushed.out,
+      /remote: - Cannot create ref due to creations being restricted\.\s*\n/,
+    );
+    assert.match(
+      pushed.out,
+      / ! \[remote rejected\] v9\.9\.9 -> v9\.9\.9 \(push declined due to repository rule violations\)/,
+    );
+    assert.equal((await f.api('GET', '/repos/acme/widget/git/ref/tags/v9.9.9')).status, 404);
     const main = (await f.api('GET', '/repos/acme/widget/git/ref/heads/main')).json.object.sha;
     const viaApi = await f.api('POST', '/repos/acme/widget/git/refs', {
       ref: 'refs/tags/v9.9.9',
@@ -257,10 +269,16 @@ test('sim: rulesets apply to git pushes and API writes alike', async () => {
     });
     assert.equal(viaApi.status, 422);
 
-    // An App may create the tag; publishing a release then locks it.
+    // An App may create the tag, by push or through a release; publishing a release then
+    // locks it, for pushes as for the API.
     const app = f.sim.model.mintToken('app', f.sim.model.user('release-app[bot]', 'Bot'), {
       contents: 'write',
     });
+    const asApp = f.sim.gitUrl('acme', 'widget').replace(
+      'http://',
+      `http://x-access-token:${app.value}@`,
+    );
+    await f.gitAll(['push', '-q', asApp, 'v9.9.9']);
     assert.equal(
       (await f.api('POST', '/repos/acme/widget/releases', { tag_name: 'v1.0.0' }, app.value))
         .status,
@@ -273,6 +291,35 @@ test('sim: rulesets apply to git pushes and API writes alike', async () => {
       app.value,
     );
     assert.equal(moved.status, 422);
+    assert.equal(moved.json.errors[0].message, 'tag v1.0.0 is locked by an immutable release');
+    await f.gitAll(['fetch', '-q', 'origin', 'tag', 'v1.0.0']);
+    const deleted = await f.git(['push', asApp, ':refs/tags/v1.0.0']);
+    assert.notEqual(deleted.code, 0, deleted.out);
+    assert.match(deleted.out, /remote: - tag v1\.0\.0 is locked by an immutable release\s*\n/);
+
+    // A push is all or nothing: the branch that breaks no rule is rejected with the tag.
+    await f.gitAll(['tag', 'v9.9.8']);
+    const both = await f.git(['push', 'origin', 'HEAD:refs/heads/feature', 'v9.9.8']);
+    assert.notEqual(both.code, 0, both.out);
+    assert.match(both.out, /\[remote rejected\] HEAD -> feature \(push declined/);
+    assert.match(both.out, /\[remote rejected\] v9\.9\.8 -> v9\.9\.8 \(push declined/);
+    assert.equal((await f.api('GET', '/repos/acme/widget/git/ref/heads/feature')).status, 404);
+
+    // A protected branch takes changes through pull requests only.
+    f.repo.settings.protected_branches = [{ pattern: /^main$/, bypass: ['merge'] }];
+    await writeFile(join(f.work, 'b.txt'), 'two\n');
+    await f.gitAll(['add', '-A'], ['commit', '-qm', 'feat: two']);
+    const direct = await f.git(['push', 'origin', 'main']);
+    assert.notEqual(direct.code, 0, direct.out);
+    assert.match(
+      direct.out,
+      /remote: error: GH013: Repository rule violations found for refs\/heads\/main\.\s*\n/,
+    );
+    assert.match(direct.out, /remote: - Changes must be made through a pull request\.\s*\n/);
+    assert.equal(
+      (await f.api('GET', '/repos/acme/widget/git/ref/heads/main')).json.object.sha,
+      main,
+    );
   } finally {
     await f.close();
   }
