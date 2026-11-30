@@ -21,6 +21,13 @@ const KNOWN_MANIFESTS = [
 
 export type ManifestPath = typeof KNOWN_MANIFESTS[number]['path'];
 
+/**
+ * npm's lockfiles, which record the version of the root package and of the
+ * workspace members. npm-shrinkwrap.json has the format of package-lock.json
+ * and takes its place when both exist.
+ */
+const NPM_LOCKFILES = ['package-lock.json', 'npm-shrinkwrap.json'] as const;
+
 /** A detected project manifest. */
 export interface DetectedManifest {
   path: ManifestPath;
@@ -29,12 +36,21 @@ export interface DetectedManifest {
   version: string | null;
 }
 
-/** A manifest whose version field pls can update (JSON round-trips safely). */
+/**
+ * A file that records the version of the project, which a release updates: a
+ * manifest (deno.json, package.json), or an npm lockfile.
+ */
 export interface UpdatableManifest {
   path: string;
   content: string;
   /** The workspace member directory the manifest belongs to. Absent for the root manifests. */
   member?: string;
+  /**
+   * For an npm lockfile: the entries of its "packages" that get the release
+   * version, "" for the root package and the directory of each workspace
+   * member with a package.json.
+   */
+  lockfilePackages?: string[];
 }
 
 /**
@@ -65,8 +81,9 @@ export async function detectManifest(
 
 /**
  * Read all manifests whose version field pls can update: those at the root of
- * the repository, then those of the workspace members the root manifests list.
- * Returns only manifests that exist.
+ * the repository, then those of the workspace members the root manifests list,
+ * then the npm lockfiles at the root, which record the versions of the root
+ * package.json and of the members' package.json. Returns only files that exist.
  *
  * Workspaces are versioned in lockstep: every member gets the version of the
  * repository. A member's deno.json and package.json, whichever exist, are
@@ -97,6 +114,19 @@ export async function readUpdatableManifests(
       if (seen.has(manifest.path)) continue;
       seen.add(manifest.path);
       manifests.push({ ...manifest, member: member.dir });
+    }
+  }
+
+  if (seen.has('package.json')) {
+    const lockfilePackages = [
+      '',
+      ...manifests.flatMap((m) =>
+        m.member !== undefined && m.path === `${m.member}/package.json` ? [m.member] : []
+      ),
+    ];
+    for (const path of NPM_LOCKFILES) {
+      const content = await readFile(path);
+      if (content !== null) manifests.push({ path, content, lockfilePackages });
     }
   }
   return manifests;
@@ -242,14 +272,85 @@ function memberSegments(entry: string, manifestPath: string): string[] {
 }
 
 /**
- * Update the version in a manifest file.
- * Delegates to the appropriate updater based on file type.
+ * The content of a manifest or lockfile from readUpdatableManifests, with the
+ * release version. Delegates to the updater of the file's type.
  *
  * When adding non-JSON manifests (e.g. Cargo.toml), dispatch on path here.
  */
-export function updateManifestVersion(path: string, content: string, version: string): string {
-  // All currently updatable manifests are JSON
-  return updateJsonVersion(path, content, version);
+export function updateManifestVersion(manifest: UpdatableManifest, version: string): string {
+  if (manifest.lockfilePackages) {
+    return updateNpmLockfileVersion(
+      manifest.path,
+      manifest.content,
+      version,
+      manifest.lockfilePackages,
+    );
+  }
+  return updateJsonVersion(manifest.path, manifest.content, version);
+}
+
+/**
+ * Update the versions an npm lockfile (package-lock.json, npm-shrinkwrap.json)
+ * records for the packages a release versions: its top-level "version", and
+ * "version" in each of the "packages" entries `packages` names ("" for the
+ * root package, a member directory for a workspace member). The entries of
+ * dependencies are left alone, as is an entry the lockfile does not have:
+ * npm adds it at its next install, from the package.json pls updates.
+ *
+ * Edited in place, so the rest of the file stays byte for byte as it was. A
+ * "version" the lockfile lacks, because the package.json had none, goes
+ * where npm writes it: after "name". Content that is not JSON throws
+ * MANIFEST_INVALID.
+ */
+export function updateNpmLockfileVersion(
+  path: string,
+  content: string,
+  version: string,
+  packages: string[],
+): string {
+  parseManifest(path, content);
+  let updated = setJsonString(content, [], 'version', version);
+  for (const entry of packages) {
+    updated = setJsonString(updated, ['packages', entry], 'version', version);
+  }
+  return updated;
+}
+
+/**
+ * `text` with `value` as the string member `key` of the object at `path`
+ * (keys from the top-level object down). An existing member's value is
+ * replaced in place. A new member goes after "name", or first when there is
+ * no "name", with the spacing of the member it goes next to. The text comes
+ * back unchanged when there is no object at `path`, or it has no members to
+ * take the spacing from.
+ */
+function setJsonString(text: string, path: string[], key: string, value: string): string {
+  let members = jsonObjectMembers(text, 0);
+  for (const name of path) {
+    const member = members?.find((m) => m.key === name);
+    if (!member || text[member.start] !== '{') return text;
+    members = jsonObjectMembers(text, member.start);
+  }
+  if (!members || members.length === 0) return text;
+
+  const json = JSON.stringify(value);
+  const existing = members.find((m) => m.key === key);
+  if (existing) return text.slice(0, existing.start) + json + text.slice(existing.end);
+
+  const anchor = members.find((m) => m.key === 'name') ?? members[0];
+  const indent = text.slice(whitespaceStart(text, anchor.keyStart), anchor.keyStart);
+  const member = JSON.stringify(key) + text.slice(anchor.keyEnd, anchor.start) + json;
+  if (anchor.key === 'name') {
+    return text.slice(0, anchor.end) + ',' + indent + member + text.slice(anchor.end);
+  }
+  return text.slice(0, anchor.keyStart) + member + ',' + indent + text.slice(anchor.keyStart);
+}
+
+/** Where the run of whitespace that ends at `end` starts. */
+function whitespaceStart(text: string, end: number): number {
+  let start = end;
+  while (start > 0 && ' \t\n\r'.includes(text[start - 1])) start--;
+  return start;
 }
 
 /**
@@ -318,16 +419,33 @@ export function updateJsonVersion(path: string, content: string, version: string
   return JSON.stringify({ ...manifest, version }, null, 2) + '\n';
 }
 
+/** A member of an object in JSON text, by position. */
+interface JsonMember {
+  key: string;
+  /** The key, from its opening quote to just after its closing quote. */
+  keyStart: number;
+  keyEnd: number;
+  /** The value token, half-open. */
+  start: number;
+  end: number;
+}
+
+/** The value of a top-level key in JSON text, or null if the text is not an object or has none. */
+function findTopLevelValue(text: string, key: string): JsonMember | null {
+  return jsonObjectMembers(text, 0)?.find((m) => m.key === key) ?? null;
+}
+
 /**
- * Find the value of a top-level key in JSON text.
+ * The members of the object in JSON text that starts at `at` (after any
+ * whitespace and comments), in order, or null if there is no well-formed
+ * object there.
  *
- * Returns the half-open span of the value token, or null if the text is not
- * an object or has no such key. This walks the text token by token (strings
- * with escapes, nested objects and arrays, comments), so a "version" inside a
- * nested object or inside a string is never mistaken for the field.
+ * This walks the text token by token (strings with escapes, nested objects
+ * and arrays, comments), so a key inside a nested object or inside a string
+ * is never mistaken for a member.
  */
-function findTopLevelValue(text: string, key: string): { start: number; end: number } | null {
-  let i = 0;
+function jsonObjectMembers(text: string, at: number): JsonMember[] | null {
+  let i = at;
 
   const skipSpace = (): void => {
     while (i < text.length) {
@@ -396,16 +514,18 @@ function findTopLevelValue(text: string, key: string): { start: number; end: num
   if (text[i] !== '{') return null;
   i++;
 
+  const members: JsonMember[] = [];
   while (i < text.length) {
     skipSpace();
-    if (text[i] === '}') return null;
+    if (text[i] === '}') return members;
     if (text[i] !== '"') return null;
 
-    const nameStart = i;
+    const keyStart = i;
     if (!skipString()) return null;
-    let name: unknown;
+    const keyEnd = i;
+    let key: unknown;
     try {
-      name = JSON.parse(text.slice(nameStart, i));
+      key = JSON.parse(text.slice(keyStart, keyEnd));
     } catch {
       return null;
     }
@@ -417,7 +537,7 @@ function findTopLevelValue(text: string, key: string): { start: number; end: num
 
     const start = i;
     if (!skipValue()) return null;
-    if (name === key) return { start, end: i };
+    members.push({ key: String(key), keyStart, keyEnd, start, end: i });
 
     skipSpace();
     if (text[i] === ',') i++;

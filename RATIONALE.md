@@ -95,7 +95,8 @@ One tool for every ecosystem:
 | Any other | --                | --                   | Yes                   |
 
 For JSON manifests (`deno.json`, `package.json`), pls also auto-updates the `version` field as a
-convenience -- JSON round-trips cleanly. For everything else, `@pls-version` is the interface.
+convenience -- JSON round-trips cleanly -- and the version npm's lockfile records for the package.
+For everything else, `@pls-version` is the interface.
 
 The version lives where the code actually uses it. Not in a tool-specific config. Not in a manifest
 the runtime never reads. In your source code, in a constant your program imports.
