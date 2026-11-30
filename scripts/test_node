@@ -1,0 +1,33 @@
+#!/bin/sh
+set -e
+
+# The tests that start pls as a process, and the simulated GitHub they run
+# against, on Node: `node --test`, which runs the TypeScript files as they are.
+#
+#   scripts/test_node                        # pls from source, run by the deno on PATH
+#   PLS_COMMAND='["/abs/npm/pls-linux-x64/bin/pls"]' scripts/test_node
+#
+# Options go to `node --test`, e.g. scripts/test_node --test-name-pattern=json-output
+# Everything else runs with ./scripts/test (Deno), which runs these files too.
+
+cd "$(dirname "$0")/.."
+
+if ! command -v node >/dev/null 2>&1; then
+  echo "Node not found. The tests run on Node 26: install it and put it on PATH." >&2
+  exit 1
+fi
+major="$(node -p 'process.versions.node.split(".")[0]')"
+if [ "$major" -lt 26 ]; then
+  echo "The tests run on Node 26 or later; this is Node $(node --version). Put Node 26 first on PATH." >&2
+  exit 1
+fi
+if [ ! -d node_modules/@std/path ] || [ ! -d node_modules/@std/jsonc ]; then
+  echo "The @std packages are not installed in node_modules. Run \`npm ci\`, then this script again." >&2
+  exit 1
+fi
+
+exec node --test "$@" \
+  src/cli/main_test.ts \
+  tests/e2e/json_output_test.ts \
+  tests/e2e/workspace_test.ts \
+  sim/github/server_test.ts
