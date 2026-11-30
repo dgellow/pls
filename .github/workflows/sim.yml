@@ -77,12 +77,13 @@ jobs:
           key: sim-${{ matrix.tool }}-${{ runner.os }}-${{ hashFiles('sim/tools/*.ts') }}
 
       # pls runs as it is published: the single executable that npm installs on Linux x64,
-      # built from this commit (sim/tools/pls.ts reads PLS_COMMAND).
-      - name: Build the pls executable
+      # built from this commit (sim/tools/pls.ts reads PLS_UNDER_TEST).
+      - name: Build and install the pls executable
         if: ${{ matrix.tool == 'pls' }}
         run: |
           deno run -A scripts/build_npm.ts --platform linux-x64
-          echo "PLS_COMMAND=[\"$PWD/npm/pls-linux-x64/bin/pls\"]" >> "$GITHUB_ENV"
+          scripts/install_npm_build
+          echo "PLS_UNDER_TEST=executable" >> "$GITHUB_ENV"
 
       - name: Run every scenario against ${{ matrix.tool }}
         run: deno run -A sim/run.ts --tool ${{ matrix.tool }}

@@ -7,50 +7,76 @@
  */
 
 import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { isAbsolute, join, sep } from 'node:path';
+import { join } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { LocalGit } from '../../src/clients/git/local.ts';
 
 const MAIN = fileURLToPath(new URL('../../src/cli/main.ts', import.meta.url));
+/** Where scripts/install_npm_build installs the npm packages scripts/build_npm.ts built. */
+const INSTALLED = fileURLToPath(
+  new URL('../../.cache/npm-install/app/node_modules/@dgellow/', import.meta.url),
+);
 
 /**
- * The pls command that tests which start pls as a process run: the source,
- * with Deno, or the program named by PLS_COMMAND, a JSON array such as
- * `["/abs/npm/pls-linux-x64/bin/pls"]` or `["node", "/abs/node_modules/@dgellow/pls/pls.js"]`.
- * CI sets it to test the executables that are published.
+ * The pls that tests which start pls as a process run, as PLS_UNDER_TEST
+ * chooses:
  *
- * The source runs on the Deno that runs the tests, or under Node on the
- * `deno` found on PATH.
+ * - `source` (the default): src/cli/main.ts, run by the Deno that runs the
+ *   tests, or under Node by the `deno` on PATH.
+ * - `npm`: the npm package as scripts/install_npm_build installed it, run by
+ *   the Node that runs the tests, as `npx pls` runs it: the wrapper, which
+ *   starts this platform's executable, or on macOS x64 runs the bundle.
+ * - `executable`: the single executable application of this platform's npm
+ *   package, as installed.
+ *
+ * CI runs the tests in each mode on every platform pls ships for.
  */
 export function plsCommand(): string[] {
-  const configured = process.env.PLS_COMMAND;
-  if (!configured) {
-    const deno = process.versions.deno === undefined ? 'deno' : process.execPath;
-    return [deno, 'run', '-A', MAIN];
-  }
-
-  let command: unknown;
-  try {
-    command = JSON.parse(configured);
-  } catch {
-    throw new Error(`PLS_COMMAND is not JSON: ${configured}`);
-  }
-  if (
-    !Array.isArray(command) || command.length === 0 ||
-    !command.every((part) => typeof part === 'string')
-  ) {
-    throw new Error(`PLS_COMMAND must be a JSON array of strings: ${configured}`);
-  }
-  // The tests start pls in other directories than this one.
-  for (const part of command) {
-    if ((part.includes('/') || part.includes(sep)) && !isAbsolute(part)) {
-      throw new Error(`PLS_COMMAND must name files by absolute path: "${part}"`);
+  const underTest = process.env.PLS_UNDER_TEST ?? 'source';
+  switch (underTest) {
+    case 'source': {
+      const deno = process.versions.deno === undefined ? 'deno' : process.execPath;
+      return [deno, 'run', '-A', MAIN];
     }
+    case 'npm': {
+      if (process.versions.deno !== undefined) {
+        throw new Error(
+          'PLS_UNDER_TEST=npm runs the npm package with the Node that runs the tests. ' +
+            'Run them on Node: scripts/test_node.',
+        );
+      }
+      return [process.execPath, installed('pls/pls.js')];
+    }
+    case 'executable': {
+      const platform = `${process.platform}-${process.arch}`;
+      if (platform === 'darwin-x64') {
+        throw new Error(
+          'pls for darwin-x64 has no executable: it runs on the system Node. ' +
+            'Test it with PLS_UNDER_TEST=npm.',
+        );
+      }
+      const binary = process.platform === 'win32' ? 'pls.exe' : 'pls';
+      return [installed(`pls-${platform}/bin/${binary}`)];
+    }
+    default:
+      throw new Error(`PLS_UNDER_TEST is "${underTest}". Use source, npm or executable.`);
   }
-  return command;
+}
+
+/** A file of the installed npm packages, which must exist. */
+function installed(path: string): string {
+  const file = join(INSTALLED, path);
+  if (!existsSync(file)) {
+    throw new Error(
+      `${file} does not exist. Build and install the npm packages first: ` +
+        'deno run -A scripts/build_npm.ts && scripts/install_npm_build',
+    );
+  }
+  return file;
 }
 
 /** A temporary directory, by the path git reports for it (no symbolic link, no short name). */

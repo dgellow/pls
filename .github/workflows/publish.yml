@@ -41,8 +41,8 @@ jobs:
       - name: Build npm packages
         run: deno run -A scripts/build_npm.ts
 
-      # The process tests with the executable, on Node 26 as in ci.yml: local
-      # releases, and prep, sync and release against the simulated GitHub.
+      # The process tests with the npm package and its executable, on Node 26 as in
+      # ci.yml: local releases, and prep, sync and release against the simulated GitHub.
       - uses: actions/setup-node@v6
         with:
           node-version: '26.13.1'
@@ -51,8 +51,14 @@ jobs:
       - name: Install the test dependencies
         run: npm ci
 
+      - name: Install the npm packages
+        run: scripts/install_npm_build
+
+      - name: Run the process tests with the npm package
+        run: PLS_UNDER_TEST=npm scripts/test_node
+
       - name: Run the process tests with the linux-x64 executable
-        run: PLS_COMMAND="[\"$PWD/npm/pls-linux-x64/bin/pls\"]" scripts/test_node
+        run: PLS_UNDER_TEST=executable scripts/test_node
 
       # A tar file keeps the executable bits, which artifacts drop.
       - name: Pack the build
@@ -93,8 +99,14 @@ jobs:
       - name: Install the test dependencies
         run: npm ci
 
+      - name: Install the npm packages
+        run: scripts/install_npm_build
+
+      - name: Run the process tests with the npm package
+        run: PLS_UNDER_TEST=npm scripts/test_node
+
       - name: Run the process tests with the signed executable
-        run: PLS_COMMAND="[\"$PWD/npm/pls-darwin-arm64/bin/pls\"]" scripts/test_node
+        run: PLS_UNDER_TEST=executable scripts/test_node
 
       - name: Pack the signed executable
         run: tar -cf pls-darwin-arm64.tar npm/pls-darwin-arm64/bin/pls

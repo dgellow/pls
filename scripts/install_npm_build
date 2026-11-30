@@ -1,0 +1,36 @@
+#!/bin/sh
+set -e
+
+# Installs the npm packages that scripts/build_npm.ts built, for this machine,
+# the way `npm install @dgellow/pls` installs them for a user: from the
+# tarballs `npm publish` uploads, into .cache/npm-install. The process tests
+# run that installation with PLS_UNDER_TEST=npm or PLS_UNDER_TEST=executable
+# (scripts/test_node).
+#
+#   deno run -A scripts/build_npm.ts && scripts/install_npm_build
+
+cd "$(dirname "$0")/.."
+
+if ! command -v npm >/dev/null 2>&1; then
+  echo "npm not found. Install Node, which comes with npm, and put it on PATH." >&2
+  exit 1
+fi
+platform="pls-$(node -p 'process.platform + "-" + process.arch')"
+for package in pls "$platform"; do
+  if [ ! -f "npm/$package/package.json" ]; then
+    echo "npm/$package is not built. Build the npm packages first: deno run -A scripts/build_npm.ts" >&2
+    exit 1
+  fi
+done
+
+# Paths relative to the repository: bash on Windows reads the backslashes of
+# absolute Windows paths as escapes.
+rm -rf .cache/npm-install
+mkdir -p .cache/npm-install/tarballs .cache/npm-install/app
+for package in pls "$platform"; do
+  (cd "npm/$package" && npm pack --silent --pack-destination ../../.cache/npm-install/tarballs)
+done
+cd .cache/npm-install/app
+npm init -y >/dev/null
+npm install --silent --no-audit --no-fund ../tarballs/*.tgz
+echo "Installed @dgellow/pls and @dgellow/$platform in .cache/npm-install/app"
