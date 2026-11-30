@@ -4,12 +4,13 @@
  * Every error must answer: What happened? Why? How do I fix it?
  */
 export class PlsError extends Error {
-  constructor(
-    message: string,
-    public code: string,
-    public details?: Record<string, unknown>,
-  ) {
+  code: string;
+  details?: Record<string, unknown>;
+
+  constructor(message: string, code: string, details?: Record<string, unknown>) {
     super(message);
+    this.code = code;
+    this.details = details;
     this.name = 'PlsError';
   }
 }

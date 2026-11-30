@@ -15,7 +15,11 @@ export class LocalGit implements LocalRepo, BranchSyncable, RemoteDetectable {
   /** Set once the history is known to be complete (see ensureFullHistory). */
   private fullHistory = false;
 
-  constructor(private cwd: string = runtime.cwd()) {}
+  private cwd: string;
+
+  constructor(cwd: string = runtime.cwd()) {
+    this.cwd = cwd;
+  }
 
   /**
    * The client for the repository that contains `dir`, rooted at its top
