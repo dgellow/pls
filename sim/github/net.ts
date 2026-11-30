@@ -13,7 +13,12 @@
  * certificate for those hosts (tls.ts), and the decrypted requests go to the
  * simulated GitHub like any other. CONNECT to any other host is refused and
  * reported, so nothing reaches the real host.
+ *
+ * Written against node:net and node:tls, which Node and Deno both provide.
  */
+
+import { connect, createServer, type Server, type Socket } from 'node:net';
+import { createServer as createTlsServer, type TLSSocket } from 'node:tls';
 
 export interface TlsEndpoint {
   /** Host names the certificate is for. CONNECT is accepted for these, port 443. */
@@ -25,13 +30,75 @@ export interface TlsEndpoint {
 const CONNECT = new TextEncoder().encode('CONNECT ');
 const HEAD_LIMIT = 16 * 1024;
 
+/**
+ * A socket read one chunk at a time and written with the write awaited, as
+ * the relay below works. node:net delivers data as events; this turns them
+ * back into reads.
+ */
+class Conn {
+  readonly socket: Socket;
+  private finished = false;
+  private wake: (() => void) | null = null;
+
+  constructor(socket: Socket) {
+    this.socket = socket;
+    const finish = () => {
+      this.finished = true;
+      this.notify();
+    };
+    socket.on('readable', () => this.notify());
+    socket.on('end', finish);
+    socket.on('close', finish);
+    // An error ends the connection: reads return null and writes false.
+    socket.on('error', finish);
+  }
+
+  private notify(): void {
+    const wake = this.wake;
+    this.wake = null;
+    wake?.();
+  }
+
+  /** The next bytes from the peer; null once it closed the connection or it failed. */
+  async read(): Promise<Uint8Array | null> {
+    while (true) {
+      const chunk: Uint8Array | null = this.socket.read();
+      if (chunk !== null) return chunk;
+      if (this.finished || this.socket.destroyed) return null;
+      await new Promise<void>((resolve) => (this.wake = resolve));
+    }
+  }
+
+  /** Write all of `bytes`, resolving once they are handed to the system; false when that failed. */
+  write(bytes: Uint8Array): Promise<boolean> {
+    return new Promise((resolve) => {
+      if (this.socket.destroyed || !this.socket.writable) {
+        resolve(false);
+        return;
+      }
+      const closed = () => resolve(false);
+      this.socket.once('close', closed);
+      this.socket.write(bytes, (error) => {
+        this.socket.off('close', closed);
+        resolve(!error);
+      });
+    });
+  }
+
+  close(): void {
+    this.socket.destroy();
+  }
+}
+
 export class Network {
-  private listener: Deno.Listener | null = null;
-  private tlsListener: Deno.TlsListener | null = null;
+  private listener: Server | null = null;
+  private tlsListener: Server | null = null;
   private tlsPort = 0;
   /** upstream local port → client connection */
-  private clients = new Map<number, Deno.Conn>();
-  private open = new Set<Deno.Conn>();
+  private clients = new Map<number, Conn>();
+  private open = new Set<Conn>();
+  private upstreamPort: number;
+  private tls: TlsEndpoint | null;
   port = 0;
   /** Refuse service: connections are closed immediately. */
   down = false;
@@ -42,42 +109,32 @@ export class Network {
   /** Called with `host:port` when a client asks to CONNECT to a host the simulator is not. */
   onRefusedConnect: (target: string) => void = () => {};
 
-  constructor(private upstreamPort: number, private tls: TlsEndpoint | null = null) {}
+  constructor(upstreamPort: number, tls: TlsEndpoint | null = null) {
+    this.upstreamPort = upstreamPort;
+    this.tls = tls;
+  }
 
-  start(): void {
-    this.listener = Deno.listen({ hostname: '127.0.0.1', port: 0 });
-    this.port = (this.listener.addr as Deno.NetAddr).port;
+  async start(): Promise<void> {
+    this.listener = createServer((socket) => this.accept(socket, (conn) => this.serve(conn)));
+    this.port = await listenLocal(this.listener);
     if (this.tls) {
       // Reached only through a CONNECT tunnel from the main port.
-      this.tlsListener = Deno.listenTls({
-        hostname: '127.0.0.1',
-        port: 0,
-        cert: this.tls.cert,
-        key: this.tls.key,
-      });
-      this.tlsPort = (this.tlsListener.addr as Deno.NetAddr).port;
-      this.acceptLoop(this.tlsListener, (conn) => this.forward(conn, null));
-    }
-    this.acceptLoop(this.listener, (conn) => this.serve(conn));
-  }
-
-  private async acceptLoop(
-    listener: Deno.Listener,
-    handle: (conn: Deno.Conn) => Promise<void>,
-  ): Promise<void> {
-    while (true) {
-      let conn: Deno.Conn;
-      try {
-        conn = await listener.accept();
-      } catch {
-        return; // listener closed
-      }
-      this.open.add(conn);
-      handle(conn).catch(() => this.closeQuietly(conn));
+      this.tlsListener = createTlsServer({ cert: this.tls.cert, key: this.tls.key });
+      this.tlsListener.on(
+        'secureConnection',
+        (socket: TLSSocket) => this.accept(socket, (conn) => this.forward(conn, null)),
+      );
+      this.tlsPort = await listenLocal(this.tlsListener);
     }
   }
 
-  private async serve(client: Deno.Conn): Promise<void> {
+  private accept(socket: Socket, handle: (conn: Conn) => Promise<void>): void {
+    const conn = new Conn(socket);
+    this.open.add(conn);
+    handle(conn).catch(() => this.closeQuietly(conn));
+  }
+
+  private async serve(client: Conn): Promise<void> {
     if (this.down) {
       this.closeQuietly(client);
       return;
@@ -86,7 +143,7 @@ export class Network {
     // Enough of the request to tell a CONNECT from a plain HTTP request.
     let head: Uint8Array = new Uint8Array(0);
     while (head.length < CONNECT.length && agree(head, CONNECT)) {
-      const chunk = await readChunk(client);
+      const chunk = await client.read();
       if (chunk === null) break;
       head = concat(head, chunk);
     }
@@ -99,18 +156,16 @@ export class Network {
   }
 
   /** Relay a client connection to the HTTP server, `first` being bytes already read from it. */
-  private async forward(client: Deno.Conn, first: Uint8Array | null): Promise<void> {
-    let upstream: Deno.TcpConn;
-    try {
-      upstream = await Deno.connect({ hostname: '127.0.0.1', port: this.upstreamPort });
-    } catch {
+  private async forward(client: Conn, first: Uint8Array | null): Promise<void> {
+    const upstream = await dial(this.upstreamPort);
+    if (upstream === null) {
       this.closeQuietly(client);
       return;
     }
     this.open.add(upstream);
-    const key = (upstream.localAddr as Deno.NetAddr).port;
+    const key = upstream.socket.localPort ?? 0;
     this.clients.set(key, client);
-    if (first && !(await writeAll(upstream, first))) {
+    if (first && !(await upstream.write(first))) {
       this.closeQuietly(client);
       this.closeQuietly(upstream);
       this.clients.delete(key);
@@ -125,10 +180,10 @@ export class Network {
   }
 
   /** Answer an HTTPS proxy request: tunnel to the TLS server, or refuse. */
-  private async tunnel(client: Deno.Conn, head: Uint8Array): Promise<void> {
+  private async tunnel(client: Conn, head: Uint8Array): Promise<void> {
     let end = indexOfHeadEnd(head);
     while (end < 0 && head.length < HEAD_LIMIT) {
-      const chunk = await readChunk(client);
+      const chunk = await client.read();
       if (chunk === null) break;
       head = concat(head, chunk);
       end = indexOfHeadEnd(head);
@@ -147,8 +202,7 @@ export class Network {
       const text = `The release simulator answers only for ${
         this.tls?.hosts.join(' and ') ?? 'no host'
       } on port 443. Nothing was sent to ${target}.\n`;
-      await writeAll(
-        client,
+      await client.write(
         new TextEncoder().encode(
           'HTTP/1.1 403 Forbidden\r\ncontent-type: text/plain\r\n' +
             `content-length: ${text.length}\r\nconnection: close\r\n\r\n${text}`,
@@ -157,17 +211,15 @@ export class Network {
       this.closeQuietly(client);
       return;
     }
-    let inner: Deno.TcpConn;
-    try {
-      inner = await Deno.connect({ hostname: '127.0.0.1', port: this.tlsPort });
-    } catch {
+    const inner = await dial(this.tlsPort);
+    if (inner === null) {
       this.closeQuietly(client);
       return;
     }
     this.open.add(inner);
     const established = new TextEncoder().encode('HTTP/1.1 200 Connection established\r\n\r\n');
     const rest = head.subarray(end + 4);
-    if (!(await writeAll(client, established)) || !(await writeAll(inner, rest))) {
+    if (!(await client.write(established)) || !(await inner.write(rest))) {
       this.closeQuietly(client);
       this.closeQuietly(inner);
       return;
@@ -178,20 +230,15 @@ export class Network {
     this.closeQuietly(inner);
   }
 
-  private async pump(from: Deno.Conn, to: Deno.Conn, delayed: boolean): Promise<void> {
-    const buf = new Uint8Array(64 * 1024);
-    try {
-      while (true) {
-        const n = await from.read(buf);
-        if (n === null) return;
-        if (delayed && this.latencyMs > 0) {
-          await new Promise((r) => setTimeout(r, this.latencyMs));
-        }
-        let written = 0;
-        while (written < n) written += await to.write(buf.subarray(written, n));
+  private async pump(from: Conn, to: Conn, delayed: boolean): Promise<void> {
+    while (true) {
+      const chunk = await from.read();
+      if (chunk === null) return;
+      if (delayed && this.latencyMs > 0) {
+        await new Promise((r) => setTimeout(r, this.latencyMs));
       }
-    } catch {
-      // either side went away
+      // false: the other side went away
+      if (!(await to.write(chunk))) return;
     }
   }
 
@@ -201,45 +248,44 @@ export class Network {
     if (client) this.closeQuietly(client);
   }
 
-  private closeQuietly(conn: Deno.Conn): void {
+  private closeQuietly(conn: Conn): void {
     this.open.delete(conn);
-    try {
-      conn.close();
-    } catch {
-      // already closed
-    }
+    conn.close();
   }
 
   close(): void {
-    for (const listener of [this.listener, this.tlsListener]) {
-      try {
-        listener?.close();
-      } catch {
-        // already closed
-      }
-    }
+    for (const listener of [this.listener, this.tlsListener]) listener?.close();
     for (const conn of [...this.open]) this.closeQuietly(conn);
   }
 }
 
-async function readChunk(conn: Deno.Conn): Promise<Uint8Array | null> {
-  const buf = new Uint8Array(64 * 1024);
-  try {
-    const n = await conn.read(buf);
-    return n === null ? null : buf.slice(0, n);
-  } catch {
-    return null;
-  }
+/** Listen on a free port of 127.0.0.1 and return the port. */
+export function listenLocal(server: Server): Promise<number> {
+  return new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      server.off('error', reject);
+      const address = server.address();
+      if (address === null || typeof address === 'string') {
+        reject(new Error(`sim: a server on 127.0.0.1 reports the address ${address}`));
+      } else {
+        resolve(address.port);
+      }
+    });
+  });
 }
 
-async function writeAll(conn: Deno.Conn, bytes: Uint8Array): Promise<boolean> {
-  try {
-    let written = 0;
-    while (written < bytes.length) written += await conn.write(bytes.subarray(written));
-    return true;
-  } catch {
-    return false;
-  }
+/** A connection to a port of 127.0.0.1; null when it cannot be made. */
+function dial(port: number): Promise<Conn | null> {
+  return new Promise((resolve) => {
+    const socket = connect({ host: '127.0.0.1', port });
+    const failed = () => resolve(null);
+    socket.on('error', failed);
+    socket.once('connect', () => {
+      socket.off('error', failed);
+      resolve(new Conn(socket));
+    });
+  });
 }
 
 function concat(a: Uint8Array, b: Uint8Array): Uint8Array {

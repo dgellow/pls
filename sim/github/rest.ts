@@ -7,6 +7,7 @@
  * is reported as a simulator gap rather than as tool behaviour.
  */
 
+import process from 'node:process';
 import type { CommitInfo, Identity } from './git.ts';
 import {
   ApiError,
@@ -1114,7 +1115,7 @@ async function shaped(ctx: RequestContext, res: Response): Promise<Response> {
   }
   const body = await res.json();
   // SIM_RAW_RESPONSES=1 returns what the handlers produce, for the conformance report.
-  if (Deno.env.get('SIM_RAW_RESPONSES') === '1') {
+  if (process.env.SIM_RAW_RESPONSES === '1') {
     return Response.json(body, { status: res.status, headers: res.headers });
   }
   const done = completeResponse(ctx.method, ctx.path, res.status, body, ctx.baseUrl);

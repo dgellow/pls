@@ -7,11 +7,15 @@
  * request until the scenario releases it, and per-token rate limits.
  */
 
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { ApiError, type Cause, Model, type Token } from './model.ts';
 import { handleRest } from './rest.ts';
 import { handleGraphql } from './graphql.ts';
 import { handleSmartHttp, isSmartHttpPath } from './smart_http.ts';
-import { Network } from './net.ts';
+import { listenLocal, Network } from './net.ts';
 import { makeTlsIdentity } from './tls.ts';
 
 /** Hosts the simulator also answers for over HTTPS, through its proxy (net.ts). */
@@ -120,11 +124,13 @@ export class GitHubSim {
   calls: CallRecord[] = [];
   faults: Fault[] = [];
   private barriers: Barrier[] = [];
-  private server: Deno.HttpServer | null = null;
+  private server: Server | null = null;
   /** Transport faults: see net.ts. */
   net: Network = new Network(0);
   private seq = 0;
   private hung: Array<() => void> = [];
+  /** Requests being handled, which close() lets finish. */
+  private inFlight = new Set<Promise<Response>>();
   port = 0;
   /** File holding the certificate authority of the simulator's github.com certificate. */
   caFile = '';
@@ -141,22 +147,30 @@ export class GitHubSim {
   }
 
   static async start(): Promise<GitHubSim> {
-    const root = await Deno.makeTempDir({ prefix: 'pls-sim-github-' });
+    const root = await mkdtemp(join(tmpdir(), 'pls-sim-github-'));
     const sim = new GitHubSim(root);
     const tls = await makeTlsIdentity(GITHUB_HOSTS);
-    sim.caFile = `${root}/ca.pem`;
-    await Deno.writeTextFile(sim.caFile, tls.caPem);
-    sim.server = Deno.serve(
-      { port: 0, hostname: '127.0.0.1', onListen: () => {} },
-      (req, info) => sim.handle(req, (info.remoteAddr as Deno.NetAddr).port),
+    sim.caFile = join(root, 'ca.pem');
+    await writeFile(sim.caFile, tls.caPem);
+    // No time limits of the server's own: a request held by a barrier or a hang
+    // fault waits until the scenario lets it go, and idle connections stay open
+    // until the client closes them.
+    sim.server = createServer(
+      { requestTimeout: 0, requireHostHeader: false },
+      (req, res) =>
+        sim.serve(req, res).catch((e) => {
+          console.error('sim: internal error', req.method, req.url, e);
+          res.destroy();
+        }),
     );
-    sim.net = new Network((sim.server.addr as Deno.NetAddr).port, {
+    sim.server.keepAliveTimeout = 0;
+    sim.net = new Network(await listenLocal(sim.server), {
       hosts: GITHUB_HOSTS,
       cert: tls.certPem,
       key: tls.keyPem,
     });
     sim.net.onRefusedConnect = (target) => sim.recordRefusedConnect(target);
-    sim.net.start();
+    await sim.net.start();
     sim.port = sim.net.port;
     sim.model.baseUrl = sim.url;
     return sim;
@@ -229,8 +243,16 @@ export class GitHubSim {
   async close(): Promise<void> {
     this.net.close();
     for (const release of this.hung) release();
-    await this.server?.shutdown();
-    await Deno.remove(this.model.root, { recursive: true }).catch(() => {});
+    const server = this.server;
+    if (server) {
+      // Stop taking connections, let the requests in progress finish, then close what is left.
+      const closed = new Promise<void>((resolve) => server.close(() => resolve()));
+      server.closeIdleConnections();
+      await Promise.allSettled([...this.inFlight]);
+      server.closeAllConnections();
+      await closed;
+    }
+    await rm(this.model.root, { recursive: true, force: true }).catch(() => {});
   }
 
   // --- disturbance controls ---
@@ -304,6 +326,49 @@ export class GitHubSim {
       return f;
     }
     return null;
+  }
+
+  /**
+   * Hands a request of node:http to handle() as a Request, and writes the
+   * Response it gets back. `connPort` identifies the connection for net.kill().
+   */
+  private async serve(message: IncomingMessage, res: ServerResponse): Promise<void> {
+    const connPort = message.socket.remotePort ?? 0;
+    const headers = new Headers();
+    for (let i = 0; i + 1 < message.rawHeaders.length; i += 2) {
+      headers.append(message.rawHeaders[i], message.rawHeaders[i + 1]);
+    }
+    const method = message.method ?? 'GET';
+    const target = message.url ?? '/';
+    const origin = `http://${message.headers.host ?? `127.0.0.1:${this.port}`}`;
+    const init: RequestInit & { duplex: 'half' } = {
+      method,
+      headers,
+      // The body streams in as the handler reads it.
+      body: method === 'GET' || method === 'HEAD' ? null : ReadableStream.from(message),
+      duplex: 'half',
+    };
+    const req = new Request(target.startsWith('/') ? origin + target : target, init);
+
+    const handled = this.handle(req, connPort);
+    this.inFlight.add(handled);
+    let response: Response;
+    try {
+      response = await handled;
+    } catch (e) {
+      console.error('sim: internal error', method, target, e);
+      response = Response.json({ message: `sim internal error: ${e}` }, { status: 500 });
+    } finally {
+      this.inFlight.delete(handled);
+    }
+    const body = new Uint8Array(await response.arrayBuffer());
+    // The connection is gone when a fault closed it, or the simulator is closing.
+    if (res.destroyed || message.socket.destroyed) return;
+    res.statusCode = response.status;
+    for (const [name, value] of response.headers) res.setHeader(name, value);
+    const bodyless = response.status === 204 || response.status === 304;
+    if (!bodyless) res.setHeader('content-length', body.length);
+    res.end(bodyless ? undefined : body);
   }
 
   private async handle(req: Request, connPort: number): Promise<Response> {

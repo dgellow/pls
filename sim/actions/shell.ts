@@ -12,6 +12,8 @@
  * alive), and bash is needed anyway.
  */
 
+import { runProcess } from '../github/subprocess.ts';
+
 const decoder = new TextDecoder();
 
 export interface ShellResult {
@@ -45,15 +47,11 @@ export async function runShell(
 ): Promise<ShellResult> {
   const started = performance.now();
   const seconds = Math.max(1, Math.ceil(opts.timeoutMs / 1000));
-  const out = await new Deno.Command('bash', {
-    args: ['--noprofile', '--norc', '-c', SUPERVISOR, 'sim-step', script, String(seconds)],
-    cwd: opts.cwd,
-    env: opts.env,
-    clearEnv: true,
-    stdin: 'null',
-    stdout: 'piped',
-    stderr: 'piped',
-  }).output();
+  const out = await runProcess(
+    'bash',
+    ['--noprofile', '--norc', '-c', SUPERVISOR, 'sim-step', script, String(seconds)],
+    { cwd: opts.cwd, env: opts.env, clearEnv: true },
+  );
   const ms = Math.round(performance.now() - started);
   // 137 = killed by SIGKILL. Only the watchdog sends it, at the limit.
   const timedOut = out.code === 137 && ms >= opts.timeoutMs - 500;

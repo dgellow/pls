@@ -1,7 +1,8 @@
 /**
- * pls, built from this repository's working tree, or the program PLS_COMMAND
- * names: a JSON array such as `["/abs/npm/pls-linux-x64/bin/pls"]`. CI sets it
- * to the executable that is published.
+ * pls, built from this repository's working tree, or with
+ * PLS_UNDER_TEST=executable the single executable of the npm package that
+ * scripts/build_npm.ts built and scripts/install_npm_build installed: what CI
+ * runs, as it is published. See plsCommand() in tests/e2e/test_helpers.ts.
  *
  * pls talks to api.github.com only, so it runs against the simulator as
  * github.com (`host: 'github.com'`): through HTTPS_PROXY, as behind a proxy.
@@ -15,28 +16,23 @@
 
 import type { Workflow } from '../actions/runner.ts';
 import type { PullRequest } from '../github/model.ts';
+import { plsCommand } from '../../tests/e2e/test_helpers.ts';
 import { Expectation, type World } from '../scenario/world.ts';
 import { cacheDir, repoRoot, run } from './install.ts';
 import { type Change, conventional, type Tool, type WorkflowOptions } from './tool.ts';
 
 const bin = `${cacheDir}/bin`;
 
-/** The program PLS_COMMAND names, or null to build pls from the working tree. */
-function configuredCommand(): string[] | null {
-  const configured = Deno.env.get('PLS_COMMAND');
-  if (!configured) return null;
-  const command: unknown = JSON.parse(configured);
-  if (
-    !Array.isArray(command) || command.length === 0 ||
-    !command.every((part) =>
-      typeof part === 'string' && (!part.includes('/') || part.startsWith('/'))
-    )
-  ) {
+/** The installed pls that PLS_UNDER_TEST names, or null to build pls from the working tree. */
+function installedCommand(): string[] | null {
+  const underTest = Deno.env.get('PLS_UNDER_TEST') ?? 'source';
+  if (underTest === 'npm') {
     throw new Error(
-      `PLS_COMMAND must be a JSON array of strings, files named by absolute path: ${configured}`,
+      'The simulator runs pls from source or as the installed executable: ' +
+        'PLS_UNDER_TEST=source or PLS_UNDER_TEST=executable.',
     );
   }
-  return command;
+  return underTest === 'source' ? null : plsCommand();
 }
 
 /** A single-quoted word for sh. */
@@ -62,7 +58,7 @@ export const pls: Tool = {
     // progress never sees a missing binary, and two runs starting together do not
     // write the same file.
     const staged = `${bin}/pls.${Deno.pid}.next`;
-    const command = configuredCommand();
+    const command = installedCommand();
     if (command) {
       await Deno.writeTextFile(
         staged,
@@ -90,7 +86,7 @@ export const pls: Tool = {
     const head = await run(repoRoot, ['git', 'rev-parse', '--short', 'HEAD']);
     const dirty = await run(repoRoot, ['git', 'status', '--porcelain', '--', 'src']);
     const v = (await run(repoRoot, [`${bin}/pls`, '--version'])).replace('pls v', '');
-    const command = configuredCommand();
+    const command = installedCommand();
     if (command) return `${v} (${command.join(' ')})`;
     return `${v} (working tree at ${head}${dirty ? ', modified' : ''})`;
   },

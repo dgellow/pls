@@ -10,6 +10,7 @@ deno run -A sim/run.ts --scenario recovery/     # scenarios whose id contains th
 deno run -A sim/run.ts --list                   # list scenarios
 deno run -A sim/report.ts                       # sim/out/results.json -> sim/out/report.md
 deno test -A sim/                               # tests of the simulator itself
+scripts/test_node                               # sim/github's tests, and pls's process tests, on Node 26
 deno run -A sim/spec/conformance.ts             # check the simulated API against GitHub's OpenAPI description
 ```
 
@@ -32,7 +33,9 @@ Locally, `deno run -A sim/run.ts` followed by `deno run -A sim/report.ts` writes
 ## What is simulated
 
 **GitHub** (`sim/github/`). One HTTP server. The REST API, the GraphQL API and git smart HTTP all
-operate on the same real bare repositories, so SHAs, trees, tags and merge results come from git.
+operate on the same real bare repositories, so SHAs, trees, tags and merge results come from git. It
+is written against `node:` modules and runs on Deno and on Node 26: CI starts it on Node on Linux,
+macOS and Windows for pls's process tests (`tests/e2e/`). The scenarios run on Deno.
 
 - REST: contents, git data (blobs, trees, commits, refs, tags), branches, commits, compare, pull
   requests, issues labels and comments, releases, search, dispatches. Status codes and error bodies
@@ -45,7 +48,9 @@ operate on the same real bare repositories, so SHAs, trees, tags and merge resul
   committers. A pull request whose head has no commits ahead of base is closed.
 - Rules: token kinds (PAT, `GITHUB_TOKEN`, App) with permissions, "Allow GitHub Actions to create
   pull requests", tag rulesets, protected branches, immutable releases. Rules apply to API writes
-  and to pushes (through a pre-receive hook).
+  and to pushes alike: the simulator reads a push's ref updates before git receives it, judges them
+  with the same check, and rejects a push that breaks a rule as GitHub does (`GH013`, "push declined
+  due to repository rule violations").
 - Events: push, create, delete, pull_request, release, dispatches, each recording what caused it.
 
 **Network** (`sim/github/net.ts`). A TCP proxy in front of the server: connection closed without a

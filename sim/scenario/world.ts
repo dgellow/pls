@@ -59,7 +59,13 @@ export class World {
   private branchCounter = 0;
   notes: string[] = [];
 
-  private constructor(public readonly tool: Tool, public readonly options: WorldOptions) {}
+  readonly tool: Tool;
+  readonly options: WorldOptions;
+
+  private constructor(tool: Tool, options: WorldOptions) {
+    this.tool = tool;
+    this.options = options;
+  }
 
   static async create(tool: Tool, options: WorldOptions = {}): Promise<World> {
     const w = new World(tool, options);
@@ -106,7 +112,6 @@ export class World {
     w.model.quiet = false;
     // Repository settings and rulesets apply from here on, not to the initial import.
     Object.assign(w.repo.settings, options.settings ?? {});
-    await w.model.writeRuleHook(w.repo);
     w.sim.calls = [];
     w.runner.workflows = tool.workflows(w, {
       token: 'GITHUB_TOKEN',
