@@ -8,8 +8,10 @@
  * push produces.
  */
 
+import process from 'node:process';
 import { ApiError } from './model.ts';
 import type { RequestContext } from './server.ts';
+import { runProcess } from './subprocess.ts';
 
 // GitHub serves a repository at /owner/repo.git and at /owner/repo; actions/checkout uses the
 // latter.
@@ -60,8 +62,9 @@ export async function handleSmartHttp(ctx: RequestContext): Promise<Response> {
   const before = isPush && endpoint !== 'info/refs' ? await repo.git.refs() : null;
 
   const env: Record<string, string> = {
-    PATH: Deno.env.get('PATH') ?? '',
-    HOME: Deno.env.get('HOME') ?? '/tmp',
+    ...windowsEnv(),
+    PATH: process.env.PATH ?? '',
+    HOME: process.env.HOME ?? '/tmp',
     GIT_PROJECT_ROOT: ctx.model.root,
     GIT_HTTP_EXPORT_ALL: '1',
     GIT_CONFIG_NOSYSTEM: '1',
@@ -79,18 +82,7 @@ export async function handleSmartHttp(ctx: RequestContext): Promise<Response> {
   const protocol = ctx.req.headers.get('git-protocol');
   if (protocol) env.HTTP_GIT_PROTOCOL = protocol;
 
-  const child = new Deno.Command('git', {
-    args: ['http-backend'],
-    env,
-    clearEnv: true,
-    stdin: 'piped',
-    stdout: 'piped',
-    stderr: 'piped',
-  }).spawn();
-  const writer = child.stdin.getWriter();
-  await writer.write(body);
-  await writer.close();
-  const out = await child.output();
+  const out = await runProcess('git', ['http-backend'], { env, clearEnv: true, stdin: body });
 
   const split = indexOfDoubleNewline(out.stdout);
   if (!split) {
@@ -122,4 +114,18 @@ export async function handleSmartHttp(ctx: RequestContext): Promise<Response> {
   }
 
   return new Response(out.stdout.subarray(split.bodyStart), { status, headers });
+}
+
+/**
+ * On Windows, the variables a program needs to start at all, which an
+ * environment built from nothing lacks. None elsewhere.
+ */
+function windowsEnv(): Record<string, string> {
+  if (process.platform !== 'win32') return {};
+  const env: Record<string, string> = {};
+  for (const name of ['SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP']) {
+    const value = process.env[name];
+    if (value !== undefined) env[name] = value;
+  }
+  return env;
 }

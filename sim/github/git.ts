@@ -7,6 +7,12 @@
  * merge results are produced by git itself, not invented by the simulator.
  */
 
+import { randomUUID } from 'node:crypto';
+import { mkdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { runProcess } from './subprocess.ts';
+
 export interface GitResult {
   code: number;
   stdout: string;
@@ -62,7 +68,7 @@ export class BareRepo {
   }
 
   static async init(dir: string, defaultBranch: string): Promise<BareRepo> {
-    await Deno.mkdir(dir, { recursive: true });
+    await mkdir(dir, { recursive: true });
     const repo = new BareRepo(dir);
     await repo.ok(['init', '--bare', '--quiet', `--initial-branch=${defaultBranch}`, '.']);
     // What github.com allows: pushes over HTTP, partial clones, fetch by SHA.
@@ -85,21 +91,11 @@ export class BareRepo {
     args: string[],
     opts: { stdin?: Uint8Array | string; env?: Record<string, string> } = {},
   ): Promise<{ code: number; stdout: Uint8Array; stderr: string }> {
-    const command = new Deno.Command('git', {
-      args,
+    const out = await runProcess('git', args, {
       cwd: this.dir,
-      stdin: opts.stdin === undefined ? 'null' : 'piped',
-      stdout: 'piped',
-      stderr: 'piped',
       env: { GIT_CONFIG_NOSYSTEM: '1', ...opts.env },
+      stdin: typeof opts.stdin === 'string' ? encoder.encode(opts.stdin) : opts.stdin,
     });
-    const child = command.spawn();
-    if (opts.stdin !== undefined) {
-      const writer = child.stdin.getWriter();
-      await writer.write(typeof opts.stdin === 'string' ? encoder.encode(opts.stdin) : opts.stdin);
-      await writer.close();
-    }
-    const out = await child.output();
     return { code: out.code, stdout: out.stdout, stderr: decoder.decode(out.stderr) };
   }
 
@@ -259,8 +255,8 @@ export class BareRepo {
     baseTree: string | null,
     changes: Array<{ path: string; mode: string; sha: string | null }>,
   ): Promise<string> {
-    const index = await Deno.makeTempFile({ prefix: 'sim-index-' });
-    await Deno.remove(index);
+    // A path nothing is at yet: git creates the index there.
+    const index = join(tmpdir(), `sim-index-${randomUUID()}`);
     const env = { GIT_INDEX_FILE: index };
     try {
       if (baseTree) await this.ok(['read-tree', baseTree], { env });
@@ -280,7 +276,7 @@ export class BareRepo {
       }
       return await this.ok(['write-tree'], { env });
     } finally {
-      await Deno.remove(index).catch(() => {});
+      await rm(index).catch(() => {});
     }
   }
 

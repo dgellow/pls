@@ -5,7 +5,13 @@
  * updates: restricted tag creation, tags locked by immutable releases, and
  * protected branches. The smart-HTTP layer sets SIM_ACTOR_KIND to the kind of
  * credential that authenticated the push.
+ *
+ * Run by the runtime that runs the simulator: Node, or Deno with --allow-read
+ * and --allow-env.
  */
+
+import { readFile } from 'node:fs/promises';
+import process from 'node:process';
 
 interface Rules {
   tag: { pattern: string; bypass: string[] } | null;
@@ -13,10 +19,13 @@ interface Rules {
   locked: string[];
 }
 
-const rules: Rules = JSON.parse(await Deno.readTextFile(Deno.args[0]));
-const kind = Deno.env.get('SIM_ACTOR_KIND') ?? 'web';
+const rules: Rules = JSON.parse(await readFile(process.argv[2], 'utf8'));
+const kind = process.env.SIM_ACTOR_KIND ?? 'web';
 const zero = /^0+$/;
-const input = await new Response(Deno.stdin.readable).text();
+const decoder = new TextDecoder();
+let input = '';
+for await (const chunk of process.stdin) input += decoder.decode(chunk, { stream: true });
+input += decoder.decode();
 const violations: string[] = [];
 
 for (const line of input.split('\n')) {
@@ -45,5 +54,6 @@ for (const line of input.split('\n')) {
 if (violations.length > 0) {
   console.error('error: GH013: Repository rule violations found.');
   for (const v of violations) console.error(`- ${v}`);
-  Deno.exit(1);
+  // Not process.exit(): it can cut off the output above where stderr is asynchronous (Windows).
+  process.exitCode = 1;
 }
