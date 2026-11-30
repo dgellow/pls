@@ -274,3 +274,55 @@ test('cli: --execute on the commands that have no dry run', async (t) => {
     await cleanup();
   }
 });
+
+test('cli: a release writes the version where it is kept', async (t) => {
+  // What scripts/smoke_release checked of each built pls, before these tests ran on
+  // every platform: the version file, the manifest and the commit of a local release.
+  const { dir, cleanup } = await createTestRepo();
+  try {
+    await mkdir(join(dir, '.pls'));
+    await mkdir(join(dir, 'src'));
+    await writeFile(
+      join(dir, '.pls', 'versions.json'),
+      '{\n  ".": {\n    "version": "1.2.2",\n    "versionFile": "src/version.ts"\n  }\n}\n',
+    );
+    await writeFile(
+      join(dir, 'src', 'version.ts'),
+      "// @pls-version\nexport const VERSION = '1.2.2';\n",
+    );
+    await writeFile(join(dir, 'package.json'), '{\n  "name": "demo",\n  "version": "1.2.2"\n}\n');
+    await run(dir, ['git', 'add', '-A']);
+    await run(dir, ['git', 'commit', '-m', 'chore: release v1.2.2']);
+    await run(dir, ['git', 'tag', '-a', 'v1.2.2', '-m', 'v1.2.2']);
+    await writeFile(join(dir, 'feature.txt'), 'x\n');
+    await run(dir, ['git', 'add', '-A']);
+    await run(dir, ['git', 'commit', '-m', 'feat: add a feature']);
+
+    await t.test('the dry run shows the bump and tags nothing', async () => {
+      const result = await pls(dir, []);
+      assert.equal(result.code, 0, result.stderr);
+      assert.equal(result.stdout.includes('1.2.2 → 1.3.0 (minor)'), true, result.stdout);
+      assert.equal((await state(dir)).tags, 'v1.2.2');
+    });
+
+    await t.test('--execute updates the version file and package.json, and commits them', async () => {
+      const result = await pls(dir, ['--execute']);
+      assert.equal(result.code, 0, result.stderr);
+      const after = await state(dir);
+      assert.equal(after.tags, 'v1.2.2\nv1.3.0');
+      assert.equal(after.dirty, '');
+      const versionFile = await readFile(join(dir, 'src', 'version.ts'), 'utf8');
+      assert.equal(versionFile, "// @pls-version\nexport const VERSION = '1.3.0';\n");
+      const manifest = await readFile(join(dir, 'package.json'), 'utf8');
+      assert.equal(manifest, '{\n  "name": "demo",\n  "version": "1.3.0"\n}\n');
+    });
+
+    await t.test('--help has no colour codes with NO_COLOR', async () => {
+      const result = await pls(dir, ['--help']);
+      assert.equal(result.code, 0, result.stderr);
+      assert.equal(result.stdout.includes('\x1b'), false, result.stdout);
+    });
+  } finally {
+    await cleanup();
+  }
+});
