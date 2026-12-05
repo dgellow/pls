@@ -1,8 +1,9 @@
 /**
- * pls, built from this repository's working tree, or with
+ * pls as PLS_UNDER_TEST picks it (plsCommand() in tests/e2e/test_helpers.ts):
+ * this repository's source, run by the Node that runs the simulator, or with
  * PLS_UNDER_TEST=executable the single executable of the npm package that
  * scripts/build_npm.ts built and scripts/install_npm_build installed: what CI
- * runs, as it is published. See plsCommand() in tests/e2e/test_helpers.ts.
+ * runs, as it is published.
  *
  * pls talks to api.github.com only, so it runs against the simulator as
  * github.com (`host: 'github.com'`): through HTTPS_PROXY, as behind a proxy.
@@ -14,6 +15,8 @@
  * environment/shallow-checkout scenario covers.
  */
 
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import process from 'node:process';
 import type { Workflow } from '../actions/runner.ts';
 import type { PullRequest } from '../github/model.ts';
 import { plsCommand } from '../../tests/e2e/test_helpers.ts';
@@ -22,18 +25,6 @@ import { cacheDir, repoRoot, run } from './install.ts';
 import { type Change, conventional, type Tool, type WorkflowOptions } from './tool.ts';
 
 const bin = `${cacheDir}/bin`;
-
-/** The installed pls that PLS_UNDER_TEST names, or null to build pls from the working tree. */
-function installedCommand(): string[] | null {
-  const underTest = Deno.env.get('PLS_UNDER_TEST') ?? 'source';
-  if (underTest === 'npm') {
-    throw new Error(
-      'The simulator runs pls from source or as the installed executable: ' +
-        'PLS_UNDER_TEST=source or PLS_UNDER_TEST=executable.',
-    );
-  }
-  return underTest === 'source' ? null : plsCommand();
-}
 
 /** A single-quoted word for sh. */
 function shellWord(word: string): string {
@@ -53,46 +44,31 @@ export const pls: Tool = {
   ],
 
   async prepare(): Promise<void> {
-    await Deno.mkdir(bin, { recursive: true });
+    await mkdir(bin, { recursive: true });
     // Written under a name of its own and moved into place: a simulator run already in
-    // progress never sees a missing binary, and two runs starting together do not
+    // progress never sees a missing program, and two runs starting together do not
     // write the same file.
-    const staged = `${bin}/pls.${Deno.pid}.next`;
-    const command = installedCommand();
-    if (command) {
-      await Deno.writeTextFile(
-        staged,
-        `#!/bin/sh\nexec ${command.map(shellWord).join(' ')} "$@"\n`,
-        { mode: 0o755 },
-      );
-      await Deno.rename(staged, `${bin}/pls`);
-      return;
-    }
-    await run(repoRoot, [
-      Deno.execPath(),
-      'compile',
-      '-A',
-      '--quiet',
-      '--config',
-      `${repoRoot}/deno.json`,
-      '--output',
+    const staged = `${bin}/pls.${process.pid}.next`;
+    await writeFile(
       staged,
-      `${repoRoot}/src/cli/main.ts`,
-    ]);
-    await Deno.rename(staged, `${bin}/pls`);
+      `#!/bin/sh\nexec ${plsCommand().map(shellWord).join(' ')} "$@"\n`,
+      { mode: 0o755 },
+    );
+    await rename(staged, `${bin}/pls`);
   },
 
   async version(): Promise<string> {
     const head = await run(repoRoot, ['git', 'rev-parse', '--short', 'HEAD']);
     const dirty = await run(repoRoot, ['git', 'status', '--porcelain', '--', 'src']);
     const v = (await run(repoRoot, [`${bin}/pls`, '--version'])).replace('pls v', '');
-    const command = installedCommand();
-    if (command) return `${v} (${command.join(' ')})`;
+    if ((process.env.PLS_UNDER_TEST ?? 'source') !== 'source') {
+      return `${v} (${plsCommand().join(' ')})`;
+    }
     return `${v} (working tree at ${head}${dirty ? ', modified' : ''})`;
   },
 
   env(): Promise<Record<string, string>> {
-    return Promise.resolve({ PATH: `${bin}:${Deno.env.get('PATH') ?? ''}` });
+    return Promise.resolve({ PATH: `${bin}:${process.env.PATH ?? ''}` });
   },
 
   async adopt(w: World, version: string): Promise<void> {
@@ -227,7 +203,7 @@ export const pls: Tool = {
 
   async trackFile(w: World, path: string, content: string, mode: number): Promise<void> {
     await w.pull();
-    const versions = JSON.parse(await Deno.readTextFile(`${w.dev}/.pls/versions.json`));
+    const versions = JSON.parse(await readFile(`${w.dev}/.pls/versions.json`, 'utf8'));
     versions['.'].versionFile = path;
     await w.commit('chore: track version in ' + path, {
       [path]: { content, mode },

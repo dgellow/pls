@@ -4,6 +4,7 @@
  * It releases straight from CI on every push to main; there is no release PR.
  */
 
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import type { Workflow } from '../actions/runner.ts';
 import type { PullRequest } from '../github/model.ts';
 import type { World } from '../scenario/world.ts';
@@ -24,8 +25,8 @@ export const semanticRelease: Tool = {
 
   async prepare(): Promise<void> {
     if (await exists(`${dir}/node_modules/.bin/semantic-release`)) return;
-    await Deno.mkdir(dir, { recursive: true });
-    await Deno.writeTextFile(
+    await mkdir(dir, { recursive: true });
+    await writeFile(
       `${dir}/package.json`,
       '{"name":"sim-semantic-release","private":true}\n',
     );
@@ -34,7 +35,7 @@ export const semanticRelease: Tool = {
 
   async version(): Promise<string> {
     const pkg = JSON.parse(
-      await Deno.readTextFile(`${dir}/node_modules/semantic-release/package.json`),
+      await readFile(`${dir}/node_modules/semantic-release/package.json`, 'utf8'),
     );
     return `${pkg.version} with changelog, git and github plugins`;
   },

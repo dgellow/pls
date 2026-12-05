@@ -269,12 +269,13 @@ does on Deno with few permissions, what `deno fmt` does with a changelog), so `d
 for Node too.
 
 The tests that start pls as a process (`src/cli/main_test.ts`, `tests/e2e/json_output_test.ts`,
-`tests/e2e/workspace_test.ts`) run the source with Deno by default. `PLS_UNDER_TEST` picks a built
-pls instead, as `scripts/install_npm_build` installs the npm packages that `scripts/build_npm.ts`
-built: `PLS_UNDER_TEST=npm` runs the npm package with the Node that runs the tests, and
-`PLS_UNDER_TEST=executable` its single executable. The simulator's scenarios take
-`PLS_UNDER_TEST=executable` too. CI runs the tests on every platform pls ships for, with the
-packages that are published.
+`tests/e2e/workspace_test.ts`) run the source by default, with the runtime that runs the tests (on
+Node with the options in `scripts/node_options.ts`, as the executables have them). `PLS_UNDER_TEST`
+picks a built pls instead, as `scripts/install_npm_build` installs the npm packages that
+`scripts/build_npm.ts` built: `PLS_UNDER_TEST=npm` runs the npm package with the Node that runs the
+tests, and `PLS_UNDER_TEST=executable` its single executable. The simulator (`node sim/run.ts`)
+takes `PLS_UNDER_TEST` too. CI runs the tests on every platform pls ships for, with the packages
+that are published.
 
 ```bash
 deno run -A scripts/build_npm.ts && scripts/install_npm_build

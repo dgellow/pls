@@ -1,3 +1,4 @@
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 /**
  * The REST operations the simulator implements, as they are named in GitHub's
  * OpenAPI description. Shared by the shape generator and the conformance check.
@@ -80,13 +81,13 @@ export function pathPattern(path: string): string {
 
 export async function loadSpec(cacheFile: string): Promise<Record<string, unknown>> {
   try {
-    return JSON.parse(await Deno.readTextFile(cacheFile));
+    return JSON.parse(await readFile(cacheFile, 'utf8'));
   } catch {
     const res = await fetch(SPEC_URL);
     if (!res.ok) throw new Error(`could not download the OpenAPI description: ${res.status}`);
     const text = await res.text();
-    await Deno.mkdir(cacheFile.slice(0, cacheFile.lastIndexOf('/')), { recursive: true });
-    await Deno.writeTextFile(cacheFile, text);
+    await mkdir(cacheFile.slice(0, cacheFile.lastIndexOf('/')), { recursive: true });
+    await writeFile(cacheFile, text);
     return JSON.parse(text);
   }
 }

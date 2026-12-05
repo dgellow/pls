@@ -21,6 +21,10 @@
  * in knope's own Cargo.lock.
  */
 
+import { mkdir, mkdtemp, rename, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import process from 'node:process';
 import type { Workflow } from '../actions/runner.ts';
 import type { PullRequest, SimEvent } from '../github/model.ts';
 import type { World } from '../scenario/world.ts';
@@ -88,10 +92,10 @@ export const knope: Tool = {
 
   async prepare(): Promise<void> {
     if (await exists(`${root}/bin/knope`)) return;
-    await Deno.mkdir(cacheDir, { recursive: true });
+    await mkdir(cacheDir, { recursive: true });
     // Installed under a name of its own and moved into place, so a run in progress never
     // sees a half-written installation.
-    const staging = `${root}.${Deno.pid}`;
+    const staging = `${root}.${process.pid}`;
     await run(cacheDir, [
       'cargo',
       'install',
@@ -102,21 +106,21 @@ export const knope: Tool = {
       '--root',
       staging,
     ]);
-    await Deno.rename(staging, root);
+    await rename(staging, root);
   },
 
   async version(): Promise<string> {
     // knope reads the project around its working directory even for --version.
-    const empty = await Deno.makeTempDir({ prefix: 'pls-sim-knope-' });
+    const empty = await mkdtemp(join(tmpdir(), 'pls-sim-knope-'));
     try {
       return (await run(empty, [`${root}/bin/knope`, '--version'])).replace(/^knope /, '');
     } finally {
-      await Deno.remove(empty, { recursive: true });
+      await rm(empty, { recursive: true, force: true });
     }
   },
 
   env(): Promise<Record<string, string>> {
-    return Promise.resolve({ PATH: `${root}/bin:${Deno.env.get('PATH') ?? ''}` });
+    return Promise.resolve({ PATH: `${root}/bin:${process.env.PATH ?? ''}` });
   },
 
   async adopt(w: World, version: string): Promise<void> {

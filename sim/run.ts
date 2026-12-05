@@ -11,6 +11,9 @@
  *   error  the harness itself failed
  */
 
+import { mkdir, writeFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import process from 'node:process';
 import { parseArgs } from '@std/cli/parse-args';
 import { type Scenario } from './scenario/steps.ts';
 import { Expectation, NotApplicable, World } from './scenario/world.ts';
@@ -66,8 +69,8 @@ async function writeLog(w: World, result: Result): Promise<void> {
     lines.push('');
   }
   const dir = `${repoRoot}/sim/out/logs/${result.tool}`;
-  await Deno.mkdir(dir, { recursive: true });
-  await Deno.writeTextFile(
+  await mkdir(dir, { recursive: true });
+  await writeFile(
     `${dir}/${result.scenario.replaceAll('/', '_')}.log`,
     lines.join('\n') + '\n',
   );
@@ -131,8 +134,8 @@ async function runOne(tool: Tool, scenario: Scenario, verbose: boolean): Promise
   return result;
 }
 
-if (import.meta.main) {
-  const args = parseArgs(Deno.args, {
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const args = parseArgs(process.argv.slice(2), {
     string: ['tool', 'scenario', 'out'],
     boolean: ['verbose', 'list'],
   });
@@ -141,7 +144,7 @@ if (import.meta.main) {
   const selected = scenarios.filter((s) => !args.scenario || s.id.includes(args.scenario));
   if (args.list) {
     for (const s of selected) console.log(`${s.id.padEnd(34)} ${s.title}`);
-    Deno.exit(0);
+    process.exit(0);
   }
 
   const results: Result[] = [];
@@ -168,8 +171,8 @@ if (import.meta.main) {
   }
 
   const outDir = args.out ?? `${repoRoot}/sim/out`;
-  await Deno.mkdir(outDir, { recursive: true });
-  await Deno.writeTextFile(
+  await mkdir(outDir, { recursive: true });
+  await writeFile(
     `${outDir}/results.json`,
     JSON.stringify({ generatedAt: new Date().toISOString(), versions, results }, null, 2) + '\n',
   );
@@ -189,12 +192,12 @@ if (import.meta.main) {
 
   // Nothing is left to do, so the process ends here unless a server, a timer or a
   // subprocess is still open. This timer does not hold the process open itself.
-  Deno.unrefTimer(setTimeout(() => {
+  setTimeout(() => {
     console.error(
       `\nsim: the run finished ${LEAK_GRACE_MS / 1000} s ago and the process is still alive: ` +
         'a scenario left a server, a timer or a subprocess open. The results above are complete. ' +
         'Exiting with status 3.',
     );
-    Deno.exit(3);
-  }, LEAK_GRACE_MS));
+    process.exit(3);
+  }, LEAK_GRACE_MS).unref();
 }

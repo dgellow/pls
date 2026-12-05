@@ -4,19 +4,18 @@ Runs release tools as real subprocesses against a simulated GitHub and a simulat
 and checks what they leave behind. The same scenario runs against every tool.
 
 ```bash
-deno run -A sim/run.ts                          # every tool, every scenario
-deno run -A sim/run.ts --tool pls               # one tool
-deno run -A sim/run.ts --scenario recovery/     # scenarios whose id contains the text
-deno run -A sim/run.ts --list                   # list scenarios
-deno run -A sim/report.ts                       # sim/out/results.json -> sim/out/report.md
-deno test -A sim/                               # tests of the simulator itself
-scripts/test_node                               # sim/github's tests, and pls's process tests, on Node 26
-deno run -A sim/spec/conformance.ts             # check the simulated API against GitHub's OpenAPI description
+node sim/run.ts                          # every tool, every scenario
+node sim/run.ts --tool pls               # one tool
+node sim/run.ts --scenario recovery/     # scenarios whose id contains the text
+node sim/run.ts --list                   # list scenarios
+node sim/report.ts                       # sim/out/results.json -> sim/out/report.md
+scripts/test_node                        # the simulator's tests, with every other test
+node sim/spec/conformance.ts             # check the simulated API against GitHub's OpenAPI description
 ```
 
-Requirements: `git` (with `git http-backend`), `deno`, `bash`, `node` and `npm` for the Node-based
-tools, `cargo` (Rust 1.85 or later) to build knope, `jq` and `curl` for workflow steps. Tools are
-installed into `sim/.cache/` on first use.
+Requirements: Node 22.21 or later (`npm ci` first, for the `@std` packages), `git` (with
+`git http-backend`), `bash`, `cargo` (Rust 1.85 or later) to build knope, `jq` and `curl` for
+workflow steps. Tools are installed into `sim/.cache/` on first use.
 
 ## Report
 
@@ -27,15 +26,15 @@ results. The report is on the run's summary page and in the `simulation-report` 
 `simulation-<tool>` artifacts hold each tool's `results.json` and per-scenario logs. The report is
 not committed: the latest run on `main` is the current state.
 
-Locally, `deno run -A sim/run.ts` followed by `deno run -A sim/report.ts` writes the same report to
+Locally, `node sim/run.ts` followed by `node sim/report.ts` writes the same report to
 `sim/out/report.md`. `report.ts` takes `--in` several times to merge separate runs.
 
 ## What is simulated
 
 **GitHub** (`sim/github/`). One HTTP server. The REST API, the GraphQL API and git smart HTTP all
 operate on the same real bare repositories, so SHAs, trees, tags and merge results come from git. It
-is written against `node:` modules and runs on Deno and on Node 26: CI starts it on Node on Linux,
-macOS and Windows for pls's process tests (`tests/e2e/`). The scenarios run on Deno.
+is written against `node:` modules: CI starts it on Node on Linux, macOS and Windows for pls's
+process tests (`tests/e2e/`), and runs the scenarios on Node on Linux.
 
 - REST: contents, git data (blobs, trees, commits, refs, tags), branches, commits, compare, pull
   requests, issues labels and comments, releases, search, dispatches. Status codes and error bodies
@@ -116,8 +115,8 @@ real git, open pull requests, and use the web UI (merge, edit a description).
    repository (an API-created annotated tag, its release, a merged release PR).
 
 ```bash
-deno run -A sim/spec/gen_shapes.ts     # regenerate shapes.json from the OpenAPI description
-deno run -A sim/spec/conformance.ts    # validate the simulator against it
+node sim/spec/gen_shapes.ts     # regenerate shapes.json from the OpenAPI description
+node sim/spec/conformance.ts    # validate the simulator against it
 ```
 
 Known limits of that check:

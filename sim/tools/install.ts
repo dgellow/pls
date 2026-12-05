@@ -1,6 +1,11 @@
 /** Shared helpers for tool adapters: locations and subprocess execution. */
 
-export const repoRoot = new URL('../..', import.meta.url).pathname.replace(/\/$/, '');
+import { createHash } from 'node:crypto';
+import { readFile, stat } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { runProcess } from '../github/subprocess.ts';
+
+export const repoRoot = fileURLToPath(new URL('../..', import.meta.url)).replace(/\/$/, '');
 /** Tool installations and build outputs. Not committed. */
 export const cacheDir = `${repoRoot}/sim/.cache`;
 
@@ -9,13 +14,7 @@ export async function run(
   argv: string[],
   env: Record<string, string> = {},
 ): Promise<string> {
-  const out = await new Deno.Command(argv[0], {
-    args: argv.slice(1),
-    cwd,
-    env,
-    stdout: 'piped',
-    stderr: 'piped',
-  }).output();
+  const out = await runProcess(argv[0], argv.slice(1), { cwd, env });
   const stdout = new TextDecoder().decode(out.stdout).trim();
   if (out.code !== 0) {
     const stderr = new TextDecoder().decode(out.stderr).trim();
@@ -26,7 +25,7 @@ export async function run(
 
 export async function exists(path: string): Promise<boolean> {
   try {
-    await Deno.stat(path);
+    await stat(path);
     return true;
   } catch {
     return false;
@@ -40,6 +39,5 @@ export async function download(url: string, path: string): Promise<void> {
 
 /** Hex SHA-256 of a file. */
 export async function sha256(path: string): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', await Deno.readFile(path));
-  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  return createHash('sha256').update(await readFile(path)).digest('hex');
 }

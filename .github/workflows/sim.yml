@@ -52,17 +52,22 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # scripts/build_npm.ts, which builds pls, still runs on Deno (SAM-1022).
       - uses: denoland/setup-deno@v2
+        if: ${{ matrix.tool == 'pls' }}
         with:
           deno-version: v2.9.x
           cache: true
 
-      # release-please, changesets and semantic-release are Node programs. 22 is the version
-      # their verdicts were established on.
+      # The simulator runs on Node, and so do release-please, changesets and
+      # semantic-release. 22 is the version their verdicts were established on.
       - uses: actions/setup-node@v6
         with:
           node-version: '22'
           package-manager-cache: false
+
+      - name: Install the simulator's dependencies
+        run: npm ci
 
       # knope is built from crates.io with the runner image's Rust toolchain (edition 2024
       # needs Rust 1.85 or later). It takes about three minutes; the cache below keeps it.
@@ -86,7 +91,7 @@ jobs:
           echo "PLS_UNDER_TEST=executable" >> "$GITHUB_ENV"
 
       - name: Run every scenario against ${{ matrix.tool }}
-        run: deno run -A sim/run.ts --tool ${{ matrix.tool }}
+        run: node sim/run.ts --tool ${{ matrix.tool }}
 
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() && hashFiles('sim/out/results.json') != '' }}
@@ -119,10 +124,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: denoland/setup-deno@v2
+      - uses: actions/setup-node@v6
         with:
-          deno-version: v2.9.x
-          cache: true
+          node-version: '22'
+          package-manager-cache: false
+
+      - name: Install the simulator's dependencies
+        run: npm ci
 
       - uses: actions/download-artifact@v8
         with:
@@ -144,7 +152,7 @@ jobs:
             echo "::error::No tool produced results, so there is no report to build."
             exit 1
           fi
-          deno run -A sim/report.ts "${inputs[@]}" --out report.md
+          node sim/report.ts "${inputs[@]}" --out report.md
           cat report.md >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v7
