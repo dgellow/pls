@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.10.1
+
+### Bug Fixes
+
+- declare Node 22.21 as the oldest Node the npm package supports (#91)
+- give npm's lockfile the release version, as npm install would (#90)
+
+### Code Refactoring
+
+- **sim:** run the simulator on Node (#94)
+- **sim:** stop a step at its time limit with node:child_process (#92)
+
+### Tests
+
+- run every test with node:test (#93)
+- run the process tests and the simulator on Node (#88)
+
+### Build System
+
+- format, lint, type check and test pls on Node (#96)
+- bundle and build pls on Node with esbuild, without Deno (#95)
+
 ## 0.10.0
 
 ### Features
