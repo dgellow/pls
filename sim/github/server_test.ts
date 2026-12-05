@@ -18,14 +18,6 @@ import { ProxyClient } from './client.ts';
 import type { Repo, Token } from './model.ts';
 import { GitHubSim } from './server.ts';
 
-/**
- * The simulated Actions runner runs steps as bash scripts, with bash job control to stop a
- * step at its time limit, as on the Linux runners scenarios stand for. Windows has neither.
- */
-const actionsRunner = process.platform === 'win32'
-  ? { skip: 'the simulated Actions runner needs bash job control, which Windows does not have' }
-  : {};
-
 interface Fixture {
   sim: GitHubSim;
   repo: Repo;
@@ -373,11 +365,12 @@ test('sim: transport faults reach the client as transport errors', async () => {
   }
 });
 
-test('sim: Actions trigger rules, shallow checkout and token lifetime', actionsRunner, async () => {
+test('sim: Actions trigger rules, shallow checkout and token lifetime', async () => {
   const f = await fixture();
   try {
     const runner = new Runner(f.sim, f.repo);
     runner.secrets.set('PAT', f.pat.value);
+    const tokenFile = join(f.home, 'token');
     const release = (tokenEnv: 'GITHUB_TOKEN' | 'PAT') =>
       `curl -fsS -X POST -H "authorization: Bearer $TOKEN" "$GITHUB_API_URL/repos/acme/widget/releases" ` +
       `-d '{"tag_name":"${tokenEnv === 'PAT' ? 'v2.0.0' : 'v1.0.0'}"}' >/dev/null`;
@@ -395,8 +388,9 @@ test('sim: Actions trigger rules, shallow checkout and token lifetime', actionsR
           { name: 'release', run: release('GITHUB_TOKEN'), env: { TOKEN: { githubToken: true } } },
           {
             name: 'save token',
-            run: 'echo "$TOKEN" > /tmp/sim-test-token',
-            env: { TOKEN: { githubToken: true } },
+            run: 'echo "$TOKEN" > "$TOKEN_FILE"',
+            // Forward slashes, which bash on Windows reads as Node writes them.
+            env: { TOKEN: { githubToken: true }, TOKEN_FILE: tokenFile.replaceAll('\\', '/') },
           },
         ],
       },
@@ -431,7 +425,7 @@ test('sim: Actions trigger rules, shallow checkout and token lifetime', actionsR
     const patRun = runner.runs.find((r) => r.workflow === 'release with PAT')!;
     assert.ok(runner.callsOf(patRun).some((c) => c.method === 'POST' && c.tokenKind === 'pat'));
     // The run's token no longer works.
-    const stale = (await readFile('/tmp/sim-test-token', 'utf8')).trim();
+    const stale = (await readFile(tokenFile, 'utf8')).trim();
     assert.equal((await f.api('GET', '/repos/acme/widget', undefined, stale)).status, 401);
   } finally {
     await f.close();
@@ -480,7 +474,6 @@ test('sim: answers for github.com and api.github.com through its HTTPS proxy', a
 
 test(
   'sim: a run for a merged pull request checks out the merge commit',
-  actionsRunner,
   async () => {
     const f = await fixture();
     try {

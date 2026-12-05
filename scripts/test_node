@@ -34,4 +34,5 @@ exec node --test "$@" \
   src/cli/main_test.ts \
   tests/e2e/json_output_test.ts \
   tests/e2e/workspace_test.ts \
-  sim/github/server_test.ts
+  sim/github/server_test.ts \
+  sim/actions/shell_test.ts
