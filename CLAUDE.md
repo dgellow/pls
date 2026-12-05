@@ -349,17 +349,18 @@ authorities from `NODE_EXTRA_CA_CERTS`.
 
 ## Decision Log
 
-| Decision                   | Rationale                                                       |
-| -------------------------- | --------------------------------------------------------------- |
-| VCS interfaces             | Workflows run against LocalRepo and CodeHost, not git or GitHub |
-| No config files            | Complexity without benefit for MVP; convention over config      |
-| Structured commit metadata | Reliability over fragile regex parsing                          |
-| Git CLI for local ops      | More reliable than libgit2 bindings; GitHub API for remote      |
-| Dry-run by default         | Safety first; explicit --execute required for mutations         |
-| `@pls-version` marker      | One mechanism for all languages; no format-specific parsers     |
-| manifest.ts self-contained | Zero circular deps; adding ecosystems touches one file          |
-| Node SEA binaries          | Deno 2.9 fixes end October 2027; Node 26 is supported to 2029   |
-| Node, not Deno             | One runtime for the executables, the tests and the tooling      |
+| Decision                   | Rationale                                                        |
+| -------------------------- | ---------------------------------------------------------------- |
+| VCS interfaces             | Workflows run against LocalRepo and CodeHost, not git or GitHub  |
+| No config files            | Complexity without benefit for MVP; convention over config       |
+| Structured commit metadata | Reliability over fragile regex parsing                           |
+| Git CLI for local ops      | More reliable than libgit2 bindings; GitHub API for remote       |
+| Dry-run by default         | Safety first; explicit --execute required for mutations          |
+| `@pls-version` marker      | One mechanism for all languages; no format-specific parsers      |
+| manifest.ts self-contained | Zero circular deps; adding ecosystems touches one file           |
+| Node SEA binaries          | Deno 2.9 fixes end October 2027; Node 26 is supported to 2029    |
+| Node, not Deno             | One runtime for the executables, the tests and the tooling       |
+| JSR kept, from deno.json   | `deno run -A jsr:@dgellow/pls` users; `npx jsr publish` reads it |
 
 ## Anti-Patterns (Do Not Do These)
 

@@ -11,6 +11,7 @@
     "@types/node": "26.6.11",
     "dprint": "0.66.1",
     "esbuild": "0.28.2",
+    "jsr": "0.14.3",
     "oxlint": "1.96.0",
     "typescript": "7.0.2"
   }
