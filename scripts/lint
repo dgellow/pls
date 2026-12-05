@@ -1,6 +1,10 @@
 #!/bin/sh
 set -e
 
-deno fmt --check
-deno lint
-deno check
+# Formatting (dprint), lint (oxlint) and types (tsc), as CI checks them.
+cd "$(dirname "$0")/.."
+. scripts/node_check
+
+dprint check
+oxlint --deny-warnings
+tsc -p .

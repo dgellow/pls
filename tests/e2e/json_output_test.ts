@@ -10,7 +10,14 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { ProxyClient } from '../../sim/github/client.ts';
 import { GitHubSim } from '../../sim/github/server.ts';
-import { gitEnvironment, makeTempDir, plsCommand, removeDir, runProgram } from './test_helpers.ts';
+import {
+  gitEnvironment,
+  jsonString,
+  makeTempDir,
+  plsCommand,
+  removeDir,
+  runProgram,
+} from './test_helpers.ts';
 
 test('e2e: --json-output of prep, sync and release', async (t) => {
   const sim = await GitHubSim.start();
@@ -97,9 +104,9 @@ test('e2e: --json-output of prep, sync and release', async (t) => {
         pr: {
           number: 1,
           title: 'chore: release v1.3.0',
-          body: pr.body,
+          body: jsonString(pr, 'body'),
           branch: 'pls-release',
-          url: pr.html_url,
+          url: jsonString(pr, 'html_url'),
         },
         bump: {
           from: '1.2.3',
@@ -123,7 +130,9 @@ test('e2e: --json-output of prep, sync and release', async (t) => {
 
     await t.test('sync: the versions and the bump the release commit records', async () => {
       const pr = await api('GET', '/pulls/1');
-      await api('PATCH', '/pulls/1', { body: pr.body.replace('- [ ] 2.0.0 ', '- [x] 2.0.0 ') });
+      await api('PATCH', '/pulls/1', {
+        body: jsonString(pr, 'body').replace('- [ ] 2.0.0 ', '- [x] 2.0.0 '),
+      });
 
       assert.deepEqual(await pls(['sync', '--pr=1']), {
         synced: true,
@@ -131,13 +140,13 @@ test('e2e: --json-output of prep, sync and release', async (t) => {
         newVersion: '2.0.0',
         bump: { from: '1.2.3', to: '2.0.0', type: 'major' },
       });
-      const head = await api('GET', '/commits/pls-release');
+      const message = jsonString(await api('GET', '/commits/pls-release'), 'commit', 'message');
       assert.equal(
-        head.commit.message.endsWith(
+        message.endsWith(
           '---pls-release---\nversion: 2.0.0\nfrom: 1.2.3\ntype: major\n---pls-release---',
         ),
         true,
-        head.commit.message,
+        message,
       );
 
       assert.deepEqual(await pls(['sync', '--pr=1']), {
@@ -158,7 +167,7 @@ test('e2e: --json-output of prep, sync and release', async (t) => {
         published: false,
         version: '2.0.0',
         tag: 'v2.0.0',
-        url: published.html_url,
+        url: jsonString(published, 'html_url'),
         alreadyExists: false,
         recovered: false,
         branchSynced: false,

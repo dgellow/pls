@@ -24,12 +24,16 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
-      - uses: denoland/setup-deno@v2
+      - uses: actions/setup-node@v6
         with:
-          deno-version: v2.9.x
-          cache: true
+          node-version: '26.13.1'
+          package-manager-cache: false
+
+      # pls's dependencies (the @std packages), as package-lock.json pins them.
+      - name: Install dependencies
+        run: npm ci
 
       - name: Sync PR with selected version
-        run: deno run -A src/cli/main.ts sync --pr=${{ github.event.pull_request.number }}
+        run: node src/cli/main.ts sync --pr=${{ github.event.pull_request.number }}
         env:
           GITHUB_TOKEN: ${{ secrets.PLS_RELEASE_TOKEN }}

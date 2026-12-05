@@ -8,6 +8,10 @@
     "@std/fmt": "npm:@jsr/std__fmt@1.0.8",
     "@std/jsonc": "npm:@jsr/std__jsonc@1.0.3",
     "@std/path": "npm:@jsr/std__path@1.1.3",
-    "esbuild": "0.28.2"
+    "@types/node": "26.6.11",
+    "dprint": "0.66.1",
+    "esbuild": "0.28.2",
+    "oxlint": "1.96.0",
+    "typescript": "7.0.2"
   }
 }

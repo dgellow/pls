@@ -2,16 +2,14 @@
 set -e
 
 # Every test of the repository on Node: `node --test`, which runs the
-# TypeScript files as they are. ./scripts/test runs the same files on Deno.
+# TypeScript files as they are. scripts/test runs this.
 #
-#   scripts/test_node                             # pls from source, run by the deno on PATH
+#   scripts/test_node                             # pls from source, run by this Node
 #   PLS_UNDER_TEST=npm scripts/test_node          # the npm package, run by this Node
 #   PLS_UNDER_TEST=executable scripts/test_node   # the npm package's executable
 #
 # The last two run what scripts/install_npm_build installed. See plsCommand()
-# in tests/e2e/test_helpers.ts. Some tests start deno whatever PLS_UNDER_TEST
-# says (what pls does on Deno with few permissions, what deno fmt does with
-# a changelog), so deno must be on PATH.
+# in tests/e2e/test_helpers.ts.
 #
 # Options go to `node --test`, e.g. scripts/test_node --test-name-pattern=json-output
 

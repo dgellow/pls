@@ -11,7 +11,14 @@ import { test } from 'node:test';
 import { parse as parseJsonc } from '@std/jsonc';
 import { ProxyClient } from '../../sim/github/client.ts';
 import { GitHubSim } from '../../sim/github/server.ts';
-import { gitEnvironment, makeTempDir, plsCommand, removeDir, runProgram } from './test_helpers.ts';
+import {
+  gitEnvironment,
+  jsonString,
+  makeTempDir,
+  plsCommand,
+  removeDir,
+  runProgram,
+} from './test_helpers.ts';
 
 /** Member manifests of the fixture, in the order pls reads them. */
 const MEMBER_MANIFESTS = ['cli/deno.json', 'packages/a/deno.json', 'packages/b/package.json'];
@@ -146,7 +153,9 @@ test('e2e: prep and sync give the members of a Deno workspace the version', asyn
 
     await t.test('sync: the version chosen in the PR goes to every member manifest', async () => {
       const pr = await api('GET', '/pulls/1');
-      await api('PATCH', '/pulls/1', { body: pr.body.replace('- [ ] 2.0.0 ', '- [x] 2.0.0 ') });
+      await api('PATCH', '/pulls/1', {
+        body: jsonString(pr, 'body').replace('- [ ] 2.0.0 ', '- [x] 2.0.0 '),
+      });
 
       const sync = await pls(['sync', '--pr=1']);
       assert.equal((sync.json as { synced: boolean }).synced, true);

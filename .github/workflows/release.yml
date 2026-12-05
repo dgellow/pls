@@ -21,10 +21,14 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
-      - uses: denoland/setup-deno@v2
+      - uses: actions/setup-node@v6
         with:
-          deno-version: v2.9.x
-          cache: true
+          node-version: '26.13.1'
+          package-manager-cache: false
+
+      # pls's dependencies (the @std packages), as package-lock.json pins them.
+      - name: Install dependencies
+        run: npm ci
 
       - name: Check if release commit
         id: check
@@ -37,13 +41,13 @@ jobs:
 
       - name: Create release (on release commit)
         if: steps.check.outputs.is_release == 'true'
-        run: deno run -A src/cli/main.ts release
+        run: node src/cli/main.ts release
         env:
           # Use PAT instead of GITHUB_TOKEN so the release event triggers other workflows
           GITHUB_TOKEN: ${{ secrets.PLS_RELEASE_TOKEN }}
 
       - name: Create/update release PR (on regular commit)
         if: steps.check.outputs.is_release == 'false'
-        run: deno run -A src/cli/main.ts prep --execute
+        run: node src/cli/main.ts prep --execute
         env:
           GITHUB_TOKEN: ${{ secrets.PLS_RELEASE_TOKEN }}

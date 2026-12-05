@@ -86,38 +86,36 @@ export class World {
   }
 
   private async setUp(): Promise<void> {
-    // deno-lint-ignore no-this-alias
-    const w = this;
     const { tool, options } = this;
-    w.model = w.sim.model;
-    w.endpoints = w.sim.endpoints(tool.host ?? 'simulator');
-    w.repo = await w.model.createRepo('acme', options.repoName ?? 'widget');
-    w.maintainer = w.model.user('maintainer');
-    w.contributor = w.model.user('contributor');
-    w.pat = w.model.mintToken('pat', w.maintainer);
-    w.contributorPat = w.model.mintToken('pat', w.contributor);
-    w.home = await mkdtemp(join(tmpdir(), 'pls-sim-devhome-'));
-    w.dev = await mkdtemp(join(tmpdir(), 'pls-sim-dev-'));
+    this.model = this.sim.model;
+    this.endpoints = this.sim.endpoints(tool.host ?? 'simulator');
+    this.repo = await this.model.createRepo('acme', options.repoName ?? 'widget');
+    this.maintainer = this.model.user('maintainer');
+    this.contributor = this.model.user('contributor');
+    this.pat = this.model.mintToken('pat', this.maintainer);
+    this.contributorPat = this.model.mintToken('pat', this.contributor);
+    this.home = await mkdtemp(join(tmpdir(), 'pls-sim-devhome-'));
+    this.dev = await mkdtemp(join(tmpdir(), 'pls-sim-dev-'));
     await writeFile(
-      join(w.home, '.gitconfig'),
-      `[user]\n\tname = maintainer\n\temail = ${w.maintainer.email}\n[init]\n\tdefaultBranch = main\n` +
+      join(this.home, '.gitconfig'),
+      `[user]\n\tname = maintainer\n\temail = ${this.maintainer.email}\n[init]\n\tdefaultBranch = main\n` +
         `[advice]\n\tdetachedHead = false\n`,
     );
-    await w.sh(`git init -q . && git remote add origin ${w.authUrl(w.pat)}`);
+    await this.sh(`git init -q . && git remote add origin ${this.authUrl(this.pat)}`);
 
-    w.runner = new Runner(w.sim, w.repo);
-    w.runner.endpoints = w.endpoints;
-    w.runner.secrets.set('PAT', w.pat.value);
-    w.runner.baseEnv = tool.env ? await tool.env(w) : {};
+    this.runner = new Runner(this.sim, this.repo);
+    this.runner.endpoints = this.endpoints;
+    this.runner.secrets.set('PAT', this.pat.value);
+    this.runner.baseEnv = tool.env ? await tool.env(this) : {};
 
     // Bring the repository to "tool adopted, initial version released" without CI running.
-    w.model.quiet = true;
-    await tool.adopt(w, options.initialVersion ?? '1.0.0');
-    w.model.quiet = false;
+    this.model.quiet = true;
+    await tool.adopt(this, options.initialVersion ?? '1.0.0');
+    this.model.quiet = false;
     // Repository settings and rulesets apply from here on, not to the initial import.
-    Object.assign(w.repo.settings, options.settings ?? {});
-    w.sim.calls = [];
-    w.runner.workflows = tool.workflows(w, {
+    Object.assign(this.repo.settings, options.settings ?? {});
+    this.sim.calls = [];
+    this.runner.workflows = tool.workflows(this, {
       token: 'GITHUB_TOKEN',
       ...options.workflow,
     });

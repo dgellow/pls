@@ -8,6 +8,8 @@
  * needed. Both are valid for two days.
  */
 
+import type { webcrypto } from 'node:crypto';
+
 export interface TlsIdentity {
   /** PEM of the authority. Clients trust it through SSL_CERT_FILE and the like. */
   caPem: string;
@@ -26,12 +28,12 @@ function len(n: number): number[] {
   return [0x80 | bytes.length, ...bytes];
 }
 
-function tlv(tag: number, ...parts: Uint8Array[]): Uint8Array {
+function tlv(tag: number, ...parts: Uint8Array[]): Uint8Array<ArrayBuffer> {
   const body = concat(...parts);
   return concat(new Uint8Array([tag, ...len(body.length)]), body);
 }
 
-function concat(...parts: Uint8Array[]): Uint8Array {
+function concat(...parts: Uint8Array[]): Uint8Array<ArrayBuffer> {
   const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
   let at = 0;
   for (const p of parts) {
@@ -49,18 +51,18 @@ const bool = (value: boolean) => tlv(0x01, new Uint8Array([value ? 0xff : 0]));
 const explicit = (n: number, inner: Uint8Array) => tlv(0xa0 + n, inner);
 
 /** Unsigned big-endian integer, minimally encoded. */
-function integer(bytes: Uint8Array): Uint8Array {
+function integer(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
   let start = 0;
   while (start < bytes.length - 1 && bytes[start] === 0) start++;
   const trimmed = bytes.subarray(start);
   return tlv(0x02, trimmed[0] & 0x80 ? concat(new Uint8Array([0]), trimmed) : trimmed);
 }
 
-function bits(bytes: Uint8Array, unused = 0): Uint8Array {
+function bits(bytes: Uint8Array, unused = 0): Uint8Array<ArrayBuffer> {
   return tlv(0x03, new Uint8Array([unused]), bytes);
 }
 
-function oid(dotted: string): Uint8Array {
+function oid(dotted: string): Uint8Array<ArrayBuffer> {
   const [a, b, ...rest] = dotted.split('.').map(Number);
   const out = [40 * a + b];
   for (const arc of rest) {
@@ -73,7 +75,7 @@ function oid(dotted: string): Uint8Array {
   return tlv(0x06, new Uint8Array(out));
 }
 
-function utcTime(date: Date): Uint8Array {
+function utcTime(date: Date): Uint8Array<ArrayBuffer> {
   const two = (n: number) => String(n).padStart(2, '0');
   const text = two(date.getUTCFullYear() % 100) + two(date.getUTCMonth() + 1) +
     two(date.getUTCDate()) + two(date.getUTCHours()) + two(date.getUTCMinutes()) +
@@ -81,11 +83,11 @@ function utcTime(date: Date): Uint8Array {
   return tlv(0x17, new TextEncoder().encode(text));
 }
 
-function name(commonName: string): Uint8Array {
+function name(commonName: string): Uint8Array<ArrayBuffer> {
   return seq(set(seq(oid('2.5.4.3'), utf8(commonName))));
 }
 
-function extension(id: string, critical: boolean, value: Uint8Array): Uint8Array {
+function extension(id: string, critical: boolean, value: Uint8Array): Uint8Array<ArrayBuffer> {
   return seq(oid(id), ...(critical ? [bool(true)] : []), octets(value));
 }
 
@@ -100,7 +102,7 @@ function pem(label: string, der: Uint8Array): string {
 
 // --- certificates ---
 
-type KeyPair = CryptoKeyPair & { spki: Uint8Array; keyId: Uint8Array };
+type KeyPair = webcrypto.CryptoKeyPair & { spki: Uint8Array; keyId: Uint8Array };
 
 async function keyPair(): Promise<KeyPair> {
   const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, [
@@ -115,7 +117,7 @@ async function keyPair(): Promise<KeyPair> {
 }
 
 /** WebCrypto returns r || s; X.509 wants SEQUENCE { INTEGER r, INTEGER s }. */
-function derSignature(raw: Uint8Array): Uint8Array {
+function derSignature(raw: Uint8Array): Uint8Array<ArrayBuffer> {
   const half = raw.length / 2;
   return seq(integer(raw.subarray(0, half)), integer(raw.subarray(half)));
 }
@@ -126,7 +128,7 @@ async function certificate(opts: {
   key: KeyPair;
   signer: KeyPair;
   extensions: Uint8Array[];
-}): Promise<Uint8Array> {
+}): Promise<Uint8Array<ArrayBuffer>> {
   const serial = crypto.getRandomValues(new Uint8Array(16));
   serial[0] = (serial[0] & 0x7f) | 0x01;
   const now = Date.now();
@@ -144,7 +146,7 @@ async function certificate(opts: {
     await crypto.subtle.sign(
       { name: 'ECDSA', hash: 'SHA-256' },
       opts.signer.privateKey,
-      tbs as BufferSource,
+      tbs,
     ),
   );
   return seq(tbs, ECDSA_SHA256, bits(derSignature(signature)));

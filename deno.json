@@ -2,7 +2,6 @@
   "name": "@dgellow/pls",
   "version": "0.10.0",
   "license": "Elastic-2.0",
-  "nodeModulesDir": "none",
   "exports": {
     ".": "./src/cli/main.ts"
   },
@@ -16,35 +15,10 @@
       "sim/"
     ]
   },
-  "tasks": {
-    "dev": "deno run -A src/cli/main.ts",
-    "test": "deno test -A",
-    "fmt": "deno fmt",
-    "fmt:check": "deno fmt --check",
-    "lint": "deno lint",
-    "check": "deno check src/",
-    "ci": "./scripts/lint && ./scripts/test"
-  },
-  "fmt": {
-    "exclude": [
-      "sim/github/shapes.json"
-    ],
-    "lineWidth": 100,
-    "indentWidth": 2,
-    "semiColons": true,
-    "singleQuote": true
-  },
-  "lint": {
-    "rules": {
-      "tags": [
-        "recommended"
-      ]
-    }
-  },
   "imports": {
-    "@std/jsonc": "jsr:@std/jsonc@^1.0.3",
-    "@std/path": "jsr:@std/path@^1.0.0",
-    "@std/fmt": "jsr:@std/fmt@^1.0.0",
-    "@std/cli": "jsr:@std/cli@^1.0.0"
+    "@std/cli": "jsr:@std/cli@1.0.24",
+    "@std/fmt": "jsr:@std/fmt@1.0.8",
+    "@std/jsonc": "jsr:@std/jsonc@1.0.3",
+    "@std/path": "jsr:@std/path@1.1.3"
   }
 }

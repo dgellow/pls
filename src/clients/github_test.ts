@@ -9,6 +9,7 @@ import { text as readText } from 'node:stream/consumers';
 import { test } from 'node:test';
 import { PlsError } from '../lib/error.ts';
 import { GitHub, resolveApiUrl } from './github.ts';
+import { jsonArray, jsonString } from '../../tests/e2e/test_helpers.ts';
 
 type Handler = (req: Request, url: URL) => Response | Promise<Response>;
 
@@ -285,7 +286,10 @@ test('GitHub.commit keeps the mode of files that exist', async (t) => {
       }
       if (req.method === 'POST' && path === '/git/blobs') return Response.json({ sha: 'blob' });
       if (req.method === 'POST' && path === '/git/trees') {
-        created = (await req.json()).tree;
+        created = jsonArray(await req.json(), 'tree').map((entry) => ({
+          path: jsonString(entry, 'path'),
+          mode: jsonString(entry, 'mode'),
+        }));
         return Response.json({ sha: 'newtree' });
       }
       if (req.method === 'POST' && path === '/git/commits') return Response.json({ sha: 'new' });

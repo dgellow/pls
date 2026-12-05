@@ -1,4 +1,8 @@
 #!/bin/sh
 set -e
 
-deno fmt
+# Formats every file the way scripts/lint checks it (dprint.json).
+cd "$(dirname "$0")/.."
+. scripts/node_check
+
+dprint fmt "$@"

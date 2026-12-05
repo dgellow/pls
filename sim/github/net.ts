@@ -255,7 +255,8 @@ export class Network {
 
   close(): void {
     for (const listener of [this.listener, this.tlsListener]) listener?.close();
-    for (const conn of [...this.open]) this.closeQuietly(conn);
+    // Deleting the entry being visited does not disturb a Set's iteration.
+    for (const conn of this.open) this.closeQuietly(conn);
   }
 }
 
