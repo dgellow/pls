@@ -1,0 +1,16 @@
+# Sourced by the scripts: checks that Node 22.21 or later and the packages of
+# package-lock.json are there, and puts node_modules/.bin first on PATH.
+
+if ! command -v node >/dev/null 2>&1; then
+  echo "Node not found. pls is developed on Node 22.21 or later: install it and put it on PATH." >&2
+  exit 1
+fi
+if ! node -e 'const [a, b] = process.versions.node.split(".").map(Number); process.exit(a > 22 || (a === 22 && b >= 21) ? 0 : 1)'; then
+  echo "pls is developed on Node 22.21 or later; this is Node $(node --version). Put a later Node first on PATH." >&2
+  exit 1
+fi
+if [ ! -d node_modules ]; then
+  echo "The dependencies are not installed. Run \`npm ci\` (or scripts/bootstrap), then this script again." >&2
+  exit 1
+fi
+PATH="$PWD/node_modules/.bin:$PATH"

@@ -90,7 +90,7 @@ export class BareRepo {
   async raw(
     args: string[],
     opts: { stdin?: Uint8Array | string; env?: Record<string, string> } = {},
-  ): Promise<{ code: number; stdout: Uint8Array; stderr: string }> {
+  ): Promise<{ code: number; stdout: Uint8Array<ArrayBuffer>; stderr: string }> {
     const out = await runProcess('git', args, {
       cwd: this.dir,
       env: { GIT_CONFIG_NOSYSTEM: '1', ...opts.env },
@@ -191,7 +191,7 @@ export class BareRepo {
     };
   }
 
-  async blob(sha: string): Promise<Uint8Array | null> {
+  async blob(sha: string): Promise<Uint8Array<ArrayBuffer> | null> {
     const r = await this.raw(['cat-file', 'blob', sha]);
     return r.code === 0 ? r.stdout : null;
   }

@@ -400,7 +400,7 @@ const routes: Array<[string, RegExp, Handler]> = [
       accept.includes('application/vnd.github.raw') ||
       accept.includes('application/vnd.github.v3.raw')
     ) {
-      return new Response(bytes as unknown as BodyInit, {
+      return new Response(bytes, {
         headers: { 'content-type': 'application/vnd.github.raw; charset=utf-8' },
       });
     }

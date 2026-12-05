@@ -2,9 +2,9 @@
 
 ## What is PLS?
 
-A language-agnostic release automation tool built with Deno. Detects commits, calculates semantic
-version bumps, creates tags and GitHub releases. Works with any ecosystem through the `@pls-version`
-marker mechanism (see RATIONALE.md).
+A language-agnostic release automation tool, written in TypeScript for Node. Detects commits,
+calculates semantic version bumps, creates tags and GitHub releases. Works with any ecosystem
+through the `@pls-version` marker mechanism (see RATIONALE.md).
 
 ## Core Principles (In Order of Priority)
 
@@ -248,9 +248,8 @@ function calculateBump(commits: Commit[]): BumpType | null {
 Every module needs tests. Test files live next to implementation: `foo.ts` → `foo_test.ts`
 
 ```bash
-./scripts/test                # Run all tests on Deno
-./scripts/test src/domain/    # Run the tests of one directory
-./scripts/test_node           # Run all tests on Node (after `npm ci`)
+./scripts/test                                   # Run all tests (after `npm ci`)
+./scripts/test --test-name-pattern=manifest      # Run the tests whose name matches
 ```
 
 Test patterns:
@@ -259,23 +258,21 @@ Test patterns:
 - Integration tests with temp directories for file operations
 - A local HTTP server in place of the GitHub API for client tests (`src/clients/github_test.ts`)
 
-Every test uses `node:test`, `node:assert/strict` and other `node:` modules only, so all of them run
-on Node (22.21, the oldest pls runs on, to 26) and on Deno, on Linux, macOS and Windows.
-`./scripts/test_node` runs every `*_test.ts` on Node; `./scripts/test` runs the same files on Deno.
-Node finds the `@std` packages they import in `node_modules`, which `npm ci` fills from
-`package.json` (JSR's npm registry, `.npmrc`). Deno keeps to its own cache
-(`"nodeModulesDir": "none"` in `deno.json`). A few tests start `deno` whatever runs them (what pls
-does on Deno with few permissions, what `deno fmt` does with a changelog), so `deno` must be on PATH
-for Node too.
+Every test uses `node:test`, `node:assert/strict` and other `node:` modules, and runs on Node
+(22.21, the oldest pls runs on, to 26) on Linux, macOS and Windows. `./scripts/test` runs every
+`*_test.ts`. Node finds the `@std` packages pls imports in `node_modules`, which `npm ci` fills from
+`package.json` (JSR's npm registry, `.npmrc`). The tests of generated Markdown run dprint with the
+Markdown plugin `deno fmt` embeds and with dprint's current one (`MARKDOWN_FORMATTERS` in
+`tests/e2e/test_helpers.ts`).
 
 The tests that start pls as a process (`src/cli/main_test.ts`, `tests/e2e/json_output_test.ts`,
-`tests/e2e/workspace_test.ts`) run the source by default, with the runtime that runs the tests (on
-Node with the options in `scripts/node_options.ts`, as the executables have them). `PLS_UNDER_TEST`
-picks a built pls instead, as `scripts/install_npm_build` installs the npm packages that
-`scripts/build_npm.ts` built: `PLS_UNDER_TEST=npm` runs the npm package with the Node that runs the
-tests, and `PLS_UNDER_TEST=executable` its single executable. The simulator (`node sim/run.ts`)
-takes `PLS_UNDER_TEST` too. CI runs the tests on every platform pls ships for, with the packages
-that are published.
+`tests/e2e/workspace_test.ts`) run the source by default, with the Node that runs the tests and the
+options in `scripts/node_options.ts`, as the executables have them. `PLS_UNDER_TEST` picks a built
+pls instead, as `scripts/install_npm_build` installs the npm packages that `scripts/build_npm.ts`
+built: `PLS_UNDER_TEST=npm` runs the npm package with the Node that runs the tests, and
+`PLS_UNDER_TEST=executable` its single executable. The simulator (`node sim/run.ts`) takes
+`PLS_UNDER_TEST` too. CI runs the tests on every platform pls ships for, with the packages that are
+published.
 
 ```bash
 node scripts/build_npm.ts && scripts/install_npm_build
@@ -318,69 +315,42 @@ The command exits with code 1.
 
 ## Development Commands
 
-**MANDATORY: Always use the provided scripts. Never run deno fmt, deno lint, or deno test
+**MANDATORY: Always use the provided scripts. Never run dprint, oxlint, tsc or node --test
 directly.**
 
 ```bash
-# Setup
-./scripts/bootstrap         # Install deno if needed, cache dependencies
+# Setup (Node 22.21 or later)
+./scripts/bootstrap         # npm ci
 
 # Run CLI
-deno run -A src/cli/main.ts
-deno run -A src/cli/main.ts --help
-deno run -A src/cli/main.ts prep --execute
+node src/cli/main.ts
+node src/cli/main.ts --help
+node src/cli/main.ts prep --execute
 
-# Quality checks - USE THESE SCRIPTS, NOT RAW DENO COMMANDS
-./scripts/format            # Format code (NOT deno fmt)
-./scripts/lint              # Format check + lint + type check (NOT deno lint)
-./scripts/test              # Run tests (NOT deno test)
-./scripts/test_node         # Run all tests on Node (NOT node --test)
-
-# CI (runs lint + test)
-deno task ci
+# Quality checks - USE THESE SCRIPTS
+./scripts/format            # Format code (dprint, dprint.json)
+./scripts/lint              # Format check (dprint) + lint (oxlint) + type check (tsc)
+./scripts/test              # Run tests (node --test)
 ```
 
 ### Why Scripts Matter
 
-The scripts handle PATH setup, proper flags, and environment configuration. Running raw deno
-commands may work in some environments but will fail in others. The scripts are the contract.
+The scripts check the Node version and the installed packages, and run the tools with the
+repository's configuration. The scripts are the contract.
 
-**WRONG:**
-
-```bash
-deno fmt src/
-deno test -A src/
-```
-
-**CORRECT:**
-
-```bash
-./scripts/format
-./scripts/test
-```
+dprint pins the plugin versions `deno fmt` embeds in Deno 2.9, so the formatting of the repository
+did not change when pls left Deno.
 
 ## Development Environment Notes
 
-**SSL Certificate Errors**: In some development environments (e.g., behind proxies), you may
-encounter SSL certificate errors like `UnknownIssuer`. To bypass:
-
-```bash
-# Option 1: Ignore certificate errors (development only!)
-deno run -A --unsafely-ignore-certificate-errors src/cli/main.ts prep --owner=dgellow --repo=pls
-
-# Option 2: Set environment variable
-DENO_TLS_CA_STORE=system deno run -A src/cli/main.ts prep
-```
-
-**IMPORTANT for Claude/AI agents**: When running commands that make HTTPS requests and you see
-certificate errors, add `--unsafely-ignore-certificate-errors` to the deno command. Do not report
-the certificate error as a failure - bypass it and continue testing.
+**Proxies and certificate authorities**: pls on Node follows `HTTPS_PROXY`, `HTTP_PROXY` and
+`NO_PROXY` (`--use-env-proxy`, in `scripts/node_options.ts`), and reads extra certificate
+authorities from `NODE_EXTRA_CA_CERTS`.
 
 ## Decision Log
 
 | Decision                   | Rationale                                                       |
 | -------------------------- | --------------------------------------------------------------- |
-| Deno over Node             | ESM-first, built-in TypeScript, better tooling                  |
 | VCS interfaces             | Workflows run against LocalRepo and CodeHost, not git or GitHub |
 | No config files            | Complexity without benefit for MVP; convention over config      |
 | Structured commit metadata | Reliability over fragile regex parsing                          |
@@ -389,6 +359,7 @@ the certificate error as a failure - bypass it and continue testing.
 | `@pls-version` marker      | One mechanism for all languages; no format-specific parsers     |
 | manifest.ts self-contained | Zero circular deps; adding ecosystems touches one file          |
 | Node SEA binaries          | Deno 2.9 fixes end October 2027; Node 26 is supported to 2029   |
+| Node, not Deno             | One runtime for the executables, the tests and the tooling      |
 
 ## Anti-Patterns (Do Not Do These)
 

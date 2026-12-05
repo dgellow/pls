@@ -299,11 +299,14 @@ it need Node 22.21 or later, as `engines` in the package says.
 
 ## Development
 
+Node 22.21 or later.
+
 ```bash
-deno task dev      # Run CLI
-deno task test     # Run tests
-deno task fmt      # Format code
-deno task check    # Type check
+scripts/bootstrap            # npm ci
+node src/cli/main.ts         # Run the CLI from source
+scripts/test                 # Run the tests
+scripts/format               # Format code (dprint)
+scripts/lint                 # Check formatting, lint (oxlint), type check (tsc)
 ```
 
 ## License

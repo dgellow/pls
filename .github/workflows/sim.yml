@@ -19,16 +19,16 @@ on:
     paths:
       - 'src/**'
       - 'sim/**'
-      - 'deno.json'
-      - 'deno.lock'
+      - 'package.json'
+      - 'package-lock.json'
       - '.github/workflows/sim.yml'
   pull_request:
     branches: [main]
     paths:
       - 'src/**'
       - 'sim/**'
-      - 'deno.json'
-      - 'deno.lock'
+      - 'package.json'
+      - 'package-lock.json'
       - '.github/workflows/sim.yml'
   workflow_dispatch:
 

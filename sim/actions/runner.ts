@@ -323,7 +323,7 @@ export class Runner {
     const token: Token = model.mintToken(
       'actions',
       bot,
-      { metadata: 'read', contents: 'read', ...(workflow.permissions ?? {}) },
+      { metadata: 'read', contents: 'read', ...workflow.permissions },
       run.id,
     );
     const workspace = await mkdtemp(join(tmpdir(), 'pls-sim-workspace-'));

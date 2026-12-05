@@ -9,6 +9,10 @@ import process from 'node:process';
 import { test } from 'node:test';
 import {
   gitEnvironment,
+  jsonArray,
+  jsonAt,
+  jsonNumber,
+  jsonString,
   makeTempDir,
   removeDir,
   runProgram,
@@ -33,8 +37,7 @@ interface Fixture {
     path: string,
     body?: unknown,
     token?: string,
-    // deno-lint-ignore no-explicit-any
-  ): Promise<{ status: number; json: any }>;
+  ): Promise<{ status: number; json: unknown }>;
   close(): Promise<void>;
 }
 
@@ -108,7 +111,7 @@ async function openPR(f: Fixture, branch: string, message = 'fix: change'): Prom
     base: 'main',
   });
   assert.equal(pr.status, 201);
-  return pr.json.number;
+  return jsonNumber(pr.json, 'number');
 }
 
 test('sim: git push and the REST API share one repository', async () => {
@@ -116,9 +119,9 @@ test('sim: git push and the REST API share one repository', async () => {
   try {
     const ref = await f.api('GET', '/repos/acme/widget/git/ref/heads/main');
     const local = (await f.git(['rev-parse', 'HEAD'])).out.trim();
-    assert.equal(ref.json.object.sha, local);
+    assert.equal(jsonAt(ref.json, 'object', 'sha'), local);
     const file = await f.api('GET', '/repos/acme/widget/contents/a.txt');
-    assert.equal(atob(file.json.content.replace(/\n/g, '')), 'one\n');
+    assert.equal(atob(jsonString(file.json, 'content').replace(/\n/g, '')), 'one\n');
   } finally {
     await f.close();
   }
@@ -132,7 +135,7 @@ test('sim: squash, merge and rebase produce what GitHub produces', async (t) => 
       const merged = await f.api('PUT', `/repos/acme/widget/pulls/${n}/merge`, {
         merge_method: 'squash',
       });
-      const c = await f.repo.git.commit(merged.json.sha);
+      const c = await f.repo.git.commit(jsonString(merged.json, 'sha'));
       assert.equal(c?.message, `fix: squashed (#${n})\n\nbody text`);
       assert.equal(c?.parents.length, 1);
       assert.equal(c?.committer.name, 'GitHub');
@@ -142,18 +145,22 @@ test('sim: squash, merge and rebase produce what GitHub produces', async (t) => 
       const merged = await f.api('PUT', `/repos/acme/widget/pulls/${n}/merge`, {
         merge_method: 'merge',
       });
-      const c = await f.repo.git.commit(merged.json.sha);
+      const c = await f.repo.git.commit(jsonString(merged.json, 'sha'));
       assert.equal(c?.parents.length, 2);
       assert.ok(c?.message.startsWith(`Merge pull request #${n} from acme/merge-me`));
     });
     await t.test('rebase: original message, new SHA, merger as committer', async () => {
       const n = await openPR(f, 'rebase-me', 'fix: rebased');
-      const head = (await f.api('GET', `/repos/acme/widget/pulls/${n}`)).json.head.sha;
+      const head = jsonString(
+        (await f.api('GET', `/repos/acme/widget/pulls/${n}`)).json,
+        'head',
+        'sha',
+      );
       const merged = await f.api('PUT', `/repos/acme/widget/pulls/${n}/merge`, {
         merge_method: 'rebase',
       });
-      const c = await f.repo.git.commit(merged.json.sha);
-      assert.ok(merged.json.sha !== head);
+      const c = await f.repo.git.commit(jsonString(merged.json, 'sha'));
+      assert.ok(jsonAt(merged.json, 'sha') !== head);
       assert.equal(c?.message, 'fix: rebased\n\nbody text');
       assert.equal(c?.committer.name, 'maintainer');
     });
@@ -172,7 +179,9 @@ test('sim: pull request and ref validation errors', async () => {
       base: 'main',
     });
     assert.equal(again.status, 422);
-    assert.ok(again.json.errors[0].message.includes('A pull request already exists'));
+    assert.ok(
+      jsonString(again.json, 'errors', '0', 'message').includes('A pull request already exists'),
+    );
 
     // A description above 65,536 characters is refused on creation and on edit.
     await f.gitAll(['checkout', '-q', '-b', 'long', 'main']);
@@ -191,7 +200,10 @@ test('sim: pull request and ref validation errors', async () => {
       body: tooLong,
     });
     assert.equal(opened.status, 422);
-    assert.equal(opened.json.errors[0].message, 'body is too long (maximum is 65536 characters)');
+    assert.equal(
+      jsonAt(opened.json, 'errors', '0', 'message'),
+      'body is too long (maximum is 65536 characters)',
+    );
     const edited = await f.api('PATCH', `/repos/acme/widget/pulls/${n}`, { body: tooLong });
     assert.equal(edited.status, 422);
     const atLimit = await f.api('PATCH', `/repos/acme/widget/pulls/${n}`, {
@@ -199,17 +211,24 @@ test('sim: pull request and ref validation errors', async () => {
     });
     assert.equal(atLimit.status, 200);
 
-    const main = (await f.api('GET', '/repos/acme/widget/git/ref/heads/main')).json.object.sha;
+    const main = jsonString(
+      (await f.api('GET', '/repos/acme/widget/git/ref/heads/main')).json,
+      'object',
+      'sha',
+    );
     const dup = await f.api('POST', '/repos/acme/widget/git/refs', {
       ref: 'refs/heads/topic',
       sha: main,
     });
     assert.equal(dup.status, 422);
-    assert.equal(dup.json.message, 'Reference already exists');
+    assert.equal(jsonAt(dup.json, 'message'), 'Reference already exists');
 
     // Pointing the head at base leaves no commits to merge: GitHub closes the pull request.
     await f.api('PATCH', '/repos/acme/widget/git/refs/heads/topic', { sha: main, force: true });
-    assert.equal((await f.api('GET', `/repos/acme/widget/pulls/${n}`)).json.state, 'closed');
+    assert.equal(
+      jsonAt((await f.api('GET', `/repos/acme/widget/pulls/${n}`)).json, 'state'),
+      'closed',
+    );
   } finally {
     await f.close();
   }
@@ -224,7 +243,7 @@ test('sim: releases create tags, reject duplicates, and drafts stay invisible', 
       (await f.git(['ls-remote', 'origin', 'refs/tags/v1.0.0'])).out.includes('refs/tags/v1.0.0'),
     );
     const dup = await f.api('POST', '/repos/acme/widget/releases', { tag_name: 'v1.0.0' });
-    assert.equal(dup.json.errors[0].code, 'already_exists');
+    assert.equal(jsonAt(dup.json, 'errors', '0', 'code'), 'already_exists');
     await f.api('POST', '/repos/acme/widget/releases', { tag_name: 'v2.0.0', draft: true });
     assert.equal((await f.api('GET', '/repos/acme/widget/releases/tags/v2.0.0')).status, 404);
     assert.equal((await f.api('GET', '/repos/acme/widget/git/ref/tags/v2.0.0')).status, 404);
@@ -254,7 +273,11 @@ test('sim: rulesets apply to git pushes and API writes alike', async () => {
       / ! \[remote rejected\] v9\.9\.9 -> v9\.9\.9 \(push declined due to repository rule violations\)/,
     );
     assert.equal((await f.api('GET', '/repos/acme/widget/git/ref/tags/v9.9.9')).status, 404);
-    const main = (await f.api('GET', '/repos/acme/widget/git/ref/heads/main')).json.object.sha;
+    const main = jsonString(
+      (await f.api('GET', '/repos/acme/widget/git/ref/heads/main')).json,
+      'object',
+      'sha',
+    );
     const viaApi = await f.api('POST', '/repos/acme/widget/git/refs', {
       ref: 'refs/tags/v9.9.9',
       sha: main,
@@ -283,7 +306,10 @@ test('sim: rulesets apply to git pushes and API writes alike', async () => {
       app.value,
     );
     assert.equal(moved.status, 422);
-    assert.equal(moved.json.errors[0].message, 'tag v1.0.0 is locked by an immutable release');
+    assert.equal(
+      jsonAt(moved.json, 'errors', '0', 'message'),
+      'tag v1.0.0 is locked by an immutable release',
+    );
     await f.gitAll(['fetch', '-q', 'origin', 'tag', 'v1.0.0']);
     const deleted = await f.git(['push', asApp, ':refs/tags/v1.0.0']);
     assert.notEqual(deleted.code, 0, deleted.out);
@@ -309,7 +335,7 @@ test('sim: rulesets apply to git pushes and API writes alike', async () => {
     );
     assert.match(direct.out, /remote: - Changes must be made through a pull request\.\s*\n/);
     assert.equal(
-      (await f.api('GET', '/repos/acme/widget/git/ref/heads/main')).json.object.sha,
+      jsonAt((await f.api('GET', '/repos/acme/widget/git/ref/heads/main')).json, 'object', 'sha'),
       main,
     );
   } finally {
@@ -332,13 +358,13 @@ test('sim: the contents API carries no content from 1 MiB on', async () => {
       'main',
     ]);
     const below = await f.api('GET', '/repos/acme/widget/contents/below.txt');
-    assert.equal(below.json.encoding, 'base64');
-    assert.equal(below.json.size, 1048575);
+    assert.equal(jsonAt(below.json, 'encoding'), 'base64');
+    assert.equal(jsonAt(below.json, 'size'), 1048575);
 
     const limit = await f.api('GET', '/repos/acme/widget/contents/limit.txt');
-    assert.equal(limit.json.encoding, 'none');
-    assert.equal(limit.json.content, '');
-    assert.equal(limit.json.size, 1048576);
+    assert.equal(jsonAt(limit.json, 'encoding'), 'none');
+    assert.equal(jsonAt(limit.json, 'content'), '');
+    assert.equal(jsonAt(limit.json, 'size'), 1048576);
   } finally {
     await f.close();
   }
@@ -459,8 +485,8 @@ test('sim: answers for github.com and api.github.com through its HTTPS proxy', a
     });
     const body = await res.json();
     assert.equal(res.status, 200);
-    assert.equal(body.url, 'https://api.github.com/repos/acme/widget');
-    assert.equal(body.html_url, 'https://github.com/acme/widget');
+    assert.equal(jsonString(body, 'url'), 'https://api.github.com/repos/acme/widget');
+    assert.equal(jsonString(body, 'html_url'), 'https://github.com/acme/widget');
 
     // Any other host is refused, and the attempt is recorded as something not simulated.
     await assert.rejects(() => client.fetch('https://example.com/'));
@@ -496,8 +522,8 @@ test(
       await runner.drain();
       const run = runner.runs.find((r) => r.workflow === 'on merge')!;
       assert.equal(run.conclusion, 'success');
-      assert.equal(run.outputs.head.sha, merged.json.sha);
-      assert.equal(run.outputs.head.env, merged.json.sha);
+      assert.equal(run.outputs.head.sha, jsonAt(merged.json, 'sha'));
+      assert.equal(run.outputs.head.env, jsonAt(merged.json, 'sha'));
     } finally {
       await f.close();
     }
@@ -521,10 +547,12 @@ test('sim: the pull request API takes a branch as refs/heads/<name> too', async 
       base: 'refs/heads/main',
     });
     assert.equal(created.status, 201);
-    assert.equal(created.json.head.ref, 'release');
-    assert.equal(created.json.base.ref, 'main');
+    assert.equal(jsonAt(created.json, 'head', 'ref'), 'release');
+    assert.equal(jsonAt(created.json, 'base', 'ref'), 'main');
     const found = await f.api('GET', '/repos/acme/widget/pulls?head=acme:refs/heads/release');
-    assert.deepEqual(found.json.map((pr: { number: number }) => pr.number), [created.json.number]);
+    assert.deepEqual(jsonArray(found.json).map((pr) => jsonNumber(pr, 'number')), [
+      jsonAt(created.json, 'number'),
+    ]);
   } finally {
     await f.close();
   }

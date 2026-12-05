@@ -3,15 +3,8 @@
  */
 
 import assert from 'node:assert/strict';
-import { readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import { test } from 'node:test';
-import {
-  denoExecutable,
-  makeTempDir,
-  removeDir,
-  runProgram,
-} from '../../tests/e2e/test_helpers.ts';
+import { formatMarkdown, MARKDOWN_FORMATTERS } from '../../tests/e2e/test_helpers.ts';
 import {
   changelogEntryNotes,
   extractChangelogEntry,
@@ -268,33 +261,25 @@ test('generateChangelog', async (t) => {
 });
 
 /**
- * deno fmt leaves `content` unchanged, with each of its prose wrap modes and
- * at each line width from its default (80) up.
+ * The Markdown formatters users run (MARKDOWN_FORMATTERS) leave `content`
+ * unchanged, with each of their text wrap modes and at each line width from
+ * their default (80) up.
  */
-async function assertDenoFmtCompatible(content: string, label: string): Promise<void> {
-  for (const proseWrap of ['always', 'never', 'preserve']) {
-    for (const lineWidth of [80, 100, 120]) {
-      const dir = await makeTempDir('pls-changelog-');
-      try {
-        const config = join(dir, 'deno.json');
-        const file = join(dir, 'CHANGELOG.md');
-        await writeFile(config, JSON.stringify({ fmt: { proseWrap, lineWidth } }));
-        await writeFile(file, content);
-        await runProgram(denoExecutable(), ['fmt', '--quiet', '--config', config, file]);
-        const formatted = await readFile(file, 'utf8');
+async function assertFormatterStable(content: string, label: string): Promise<void> {
+  for (const [formatter, plugin] of Object.entries(MARKDOWN_FORMATTERS)) {
+    for (const textWrap of ['always', 'never', 'maintain']) {
+      for (const lineWidth of [80, 100, 120]) {
         assert.equal(
-          formatted,
+          await formatMarkdown(content, plugin, { textWrap, lineWidth }),
           content,
-          `${label}: changed by deno fmt (${proseWrap}, ${lineWidth})`,
+          `${label}: changed by ${formatter} (${textWrap}, ${lineWidth})`,
         );
-      } finally {
-        await removeDir(dir);
       }
     }
   }
 }
 
-test('changelog output is deno fmt compatible', async (t) => {
+test('changelog output is left unchanged by Markdown formatters', async (t) => {
   await t.test('simple commits', async () => {
     const bump: VersionBump = {
       from: '1.0.0',
@@ -307,7 +292,7 @@ test('changelog output is deno fmt compatible', async (t) => {
     };
     const notes = generateReleaseNotes(bump);
     const changelog = prependChangelog(null, notes);
-    await assertDenoFmtCompatible(changelog, 'simple commits');
+    await assertFormatterStable(changelog, 'simple commits');
   });
 
   await t.test('commit with body', async () => {
@@ -327,7 +312,7 @@ test('changelog output is deno fmt compatible', async (t) => {
     };
     const notes = generateReleaseNotes(bump);
     const changelog = prependChangelog(null, notes);
-    await assertDenoFmtCompatible(changelog, 'commit with body');
+    await assertFormatterStable(changelog, 'commit with body');
   });
 
   await t.test('breaking change with body', async () => {
@@ -347,7 +332,7 @@ test('changelog output is deno fmt compatible', async (t) => {
     };
     const notes = generateReleaseNotes(bump);
     const changelog = prependChangelog(null, notes);
-    await assertDenoFmtCompatible(changelog, 'breaking change with body');
+    await assertFormatterStable(changelog, 'breaking change with body');
   });
 
   await t.test('breaking changes with BREAKING CHANGE descriptions', async () => {
@@ -366,7 +351,7 @@ test('changelog output is deno fmt compatible', async (t) => {
       ],
     };
     const changelog = prependChangelog(null, generateReleaseNotes(bump));
-    await assertDenoFmtCompatible(changelog, 'breaking change descriptions');
+    await assertFormatterStable(changelog, 'breaking change descriptions');
   });
 
   await t.test('a subject longer than the line width', async () => {
@@ -383,7 +368,7 @@ test('changelog output is deno fmt compatible', async (t) => {
       ],
     };
     const changelog = prependChangelog(null, generateReleaseNotes(bump));
-    await assertDenoFmtCompatible(changelog, 'long subject');
+    await assertFormatterStable(changelog, 'long subject');
   });
 
   await t.test('multiple sections', async () => {
@@ -401,7 +386,7 @@ test('changelog output is deno fmt compatible', async (t) => {
     };
     const notes = generateReleaseNotes(bump);
     const changelog = prependChangelog(null, notes);
-    await assertDenoFmtCompatible(changelog, 'multiple sections');
+    await assertFormatterStable(changelog, 'multiple sections');
   });
 
   await t.test('appending to existing changelog', async () => {
@@ -414,7 +399,7 @@ test('changelog output is deno fmt compatible', async (t) => {
     const notes = generateReleaseNotes(bump);
     const existing = '# Changelog\n\n## 1.0.0\n\n### Features\n\n- initial release\n';
     const changelog = prependChangelog(existing, notes);
-    await assertDenoFmtCompatible(changelog, 'appending to existing');
+    await assertFormatterStable(changelog, 'appending to existing');
   });
 });
 

@@ -248,7 +248,7 @@ export class GitHubSim {
       // Stop taking connections, let the requests in progress finish, then close what is left.
       const closed = new Promise<void>((resolve) => server.close(() => resolve()));
       server.closeIdleConnections();
-      await Promise.allSettled([...this.inFlight]);
+      await Promise.allSettled(this.inFlight);
       server.closeAllConnections();
       await closed;
     }

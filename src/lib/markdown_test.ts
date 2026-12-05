@@ -1,18 +1,12 @@
 /**
  * Tests for hard-wrapped Markdown paragraphs: what they contain, and that
- * deno fmt leaves them unchanged whatever its prose wrapping settings.
+ * the Markdown formatters users run leave them unchanged whatever their prose
+ * wrapping settings.
  */
 
 import assert from 'node:assert/strict';
-import { readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import { test } from 'node:test';
-import {
-  denoExecutable,
-  makeTempDir,
-  removeDir,
-  runProgram,
-} from '../../tests/e2e/test_helpers.ts';
+import { formatMarkdown, MARKDOWN_FORMATTERS } from '../../tests/e2e/test_helpers.ts';
 import { HARD_WRAP_WIDTH, hardWrappedParagraph } from './markdown.ts';
 
 test('hardWrappedParagraph', async (t) => {
@@ -81,7 +75,7 @@ test('hardWrappedParagraph', async (t) => {
   });
 });
 
-test('hard-wrapped paragraphs are left unchanged by deno fmt', async () => {
+test('hard-wrapped paragraphs are left unchanged by Markdown formatters', async () => {
   const notes = [
     "`pls prep` prepares the release for the base branch's\ncurrent commit on GitHub, not for the local checkout. A local run no\nlonger includes unpushed commits.",
     `a line that is much longer than any formatter's line width, with ${
@@ -96,27 +90,12 @@ test('hard-wrapped paragraphs are left unchanged by deno fmt', async () => {
   }\n- change without a note\n\n### Features\n\n- add a feature\n`;
 
   const changed: string[] = [];
-  for (const proseWrap of ['always', 'never', 'preserve']) {
-    for (const lineWidth of [80, 100, 120]) {
-      const dir = await makeTempDir('pls-markdown-');
-      try {
-        const config = join(dir, 'deno.json');
-        const file = join(dir, 'CHANGELOG.md');
-        await writeFile(config, JSON.stringify({ fmt: { proseWrap, lineWidth } }));
-        await writeFile(file, changelog);
-        const fmt = await runProgram(denoExecutable(), [
-          'fmt',
-          '--quiet',
-          '--config',
-          config,
-          file,
-        ]);
-        assert.equal(fmt.code, 0, fmt.stderr);
-        if (await readFile(file, 'utf8') !== changelog) {
-          changed.push(`${proseWrap}/${lineWidth}`);
+  for (const [formatter, plugin] of Object.entries(MARKDOWN_FORMATTERS)) {
+    for (const textWrap of ['always', 'never', 'maintain']) {
+      for (const lineWidth of [80, 100, 120]) {
+        if (await formatMarkdown(changelog, plugin, { textWrap, lineWidth }) !== changelog) {
+          changed.push(`${formatter} ${textWrap}/${lineWidth}`);
         }
-      } finally {
-        await removeDir(dir);
       }
     }
   }

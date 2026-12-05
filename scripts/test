@@ -1,4 +1,6 @@
 #!/bin/sh
 set -e
 
-deno test -A "$@"
+# Every test, on Node. Arguments go to scripts/test_node, e.g.
+#   scripts/test --test-name-pattern=manifest
+exec "$(dirname "$0")/test_node" "$@"

@@ -2,13 +2,13 @@
  * Shared test helpers for integration/e2e tests.
  *
  * Provides createTestRepo(), run(), runProgram(), gitEnvironment(),
- * plsCommand() and denoExecutable() used across test files. Written against node: APIs, so the
+ * plsCommand() used across test files. Written against node: APIs, so the
  * tests that use them run on Node and on Deno, on Linux, macOS and Windows.
  */
 
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import process from 'node:process';
@@ -16,6 +16,8 @@ import { fileURLToPath } from 'node:url';
 import { LocalGit } from '../../src/clients/git/local.ts';
 import { NODE_OPTIONS } from '../../scripts/node_options.ts';
 
+/** The dprint in node_modules. */
+const DPRINT = fileURLToPath(new URL('../../node_modules/dprint/bin.cjs', import.meta.url));
 const MAIN = fileURLToPath(new URL('../../src/cli/main.ts', import.meta.url));
 /** Where scripts/install_npm_build installs the npm packages scripts/build_npm.ts built. */
 const INSTALLED = fileURLToPath(
@@ -26,9 +28,9 @@ const INSTALLED = fileURLToPath(
  * The pls that tests which start pls as a process run, as PLS_UNDER_TEST
  * chooses:
  *
- * - `source` (the default): src/cli/main.ts, run by the runtime that runs
- *   the tests: Node, with the options pls always runs with on Node
- *   (scripts/node_options.ts), or Deno with every permission.
+ * - `source` (the default): src/cli/main.ts, run by the Node that runs the
+ *   tests, with the options pls always runs with on Node
+ *   (scripts/node_options.ts).
  * - `npm`: the npm package as scripts/install_npm_build installed it, run by
  *   the Node that runs the tests, as `npx pls` runs it: the wrapper, which
  *   starts this platform's executable, or on macOS x64 runs the bundle.
@@ -41,18 +43,9 @@ export function plsCommand(): string[] {
   const underTest = process.env.PLS_UNDER_TEST ?? 'source';
   switch (underTest) {
     case 'source':
-      return process.versions.deno === undefined
-        ? [process.execPath, ...NODE_OPTIONS, MAIN]
-        : [process.execPath, 'run', '-A', MAIN];
-    case 'npm': {
-      if (process.versions.deno !== undefined) {
-        throw new Error(
-          'PLS_UNDER_TEST=npm runs the npm package with the Node that runs the tests. ' +
-            'Run them on Node: scripts/test_node.',
-        );
-      }
+      return [process.execPath, ...NODE_OPTIONS, MAIN];
+    case 'npm':
       return [process.execPath, installed('pls/pls.js')];
-    }
     case 'executable': {
       const platform = `${process.platform}-${process.arch}`;
       if (platform === 'darwin-x64') {
@@ -67,14 +60,6 @@ export function plsCommand(): string[] {
     default:
       throw new Error(`PLS_UNDER_TEST is "${underTest}". Use source, npm or executable.`);
   }
-}
-
-/**
- * The Deno to start: the one that runs the tests, or under Node the `deno` on
- * PATH. For the tests of what pls does on Deno, and of what deno fmt does.
- */
-export function denoExecutable(): string {
-  return process.versions.deno === undefined ? 'deno' : process.execPath;
 }
 
 /** A file of the installed npm packages, which must exist. */
@@ -212,4 +197,81 @@ function decode(chunks: Uint8Array[]): string {
   const decoder = new TextDecoder();
   return chunks.map((chunk) => decoder.decode(chunk, { stream: true })).join('') +
     decoder.decode();
+}
+
+/**
+ * The value at `keys` in parsed JSON, such as a GitHub API response. Fails
+ * when a step on the way is not an object that has the key.
+ */
+export function jsonAt(value: unknown, ...keys: string[]): unknown {
+  let at = value;
+  for (const [i, key] of keys.entries()) {
+    if (typeof at !== 'object' || at === null || !(key in at)) {
+      throw new Error(`JSON has no ${keys.slice(0, i + 1).join('.')}: ${JSON.stringify(value)}`);
+    }
+    at = Reflect.get(at, key);
+  }
+  return at;
+}
+
+/** The string at `keys` in parsed JSON (see jsonAt). Fails when it is not a string. */
+export function jsonString(value: unknown, ...keys: string[]): string {
+  const at = jsonAt(value, ...keys);
+  if (typeof at !== 'string') {
+    throw new Error(`JSON ${keys.join('.')} is not a string: ${JSON.stringify(value)}`);
+  }
+  return at;
+}
+
+/** The number at `keys` in parsed JSON (see jsonAt). Fails when it is not a number. */
+export function jsonNumber(value: unknown, ...keys: string[]): number {
+  const at = jsonAt(value, ...keys);
+  if (typeof at !== 'number') {
+    throw new Error(`JSON ${keys.join('.')} is not a number: ${JSON.stringify(value)}`);
+  }
+  return at;
+}
+
+/** The array at `keys` in parsed JSON (see jsonAt). Fails when it is not an array. */
+export function jsonArray(value: unknown, ...keys: string[]): unknown[] {
+  const at = jsonAt(value, ...keys);
+  if (!Array.isArray(at)) {
+    throw new Error(`JSON ${keys.join('.') || 'value'} is not an array: ${JSON.stringify(value)}`);
+  }
+  return at;
+}
+
+/**
+ * The Markdown formatters pls's output must come through unchanged: the one
+ * `deno fmt` embeds (dprint-plugin-markdown 0.20.0 in Deno 2.9), and dprint's
+ * current one, which dprint users get.
+ */
+export const MARKDOWN_FORMATTERS: Record<string, string> = {
+  'deno fmt': 'https://plugins.dprint.dev/markdown-0.20.0.wasm',
+  dprint: 'https://plugins.dprint.dev/markdown-0.30.1.wasm',
+};
+
+/**
+ * `content` as a Markdown formatter (a plugin URL from MARKDOWN_FORMATTERS)
+ * writes it, run by the dprint in node_modules.
+ */
+export async function formatMarkdown(
+  content: string,
+  plugin: string,
+  options: { textWrap: string; lineWidth: number },
+): Promise<string> {
+  const dir = await makeTempDir('pls-markdown-');
+  try {
+    const config = join(dir, 'dprint.json');
+    const file = join(dir, 'CHANGELOG.md');
+    await writeFile(config, JSON.stringify({ markdown: options, plugins: [plugin] }));
+    await writeFile(file, content);
+    const dprint = await runProgram(process.execPath, [DPRINT, 'fmt', '--config', config, file], {
+      cwd: dir,
+    });
+    if (dprint.code !== 0) throw new Error(`dprint fmt failed (${dprint.code}): ${dprint.stderr}`);
+    return await readFile(file, 'utf8');
+  } finally {
+    await removeDir(dir);
+  }
 }
