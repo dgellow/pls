@@ -1,4 +1,5 @@
-import { assertEquals, assertThrows } from '@std/assert';
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
 import { withoutAuthenticode } from './authenticode.ts';
 
 const PE = 0x40;
@@ -22,41 +23,55 @@ function executable(certificate: Uint8Array, options: { magic?: number } = {}): 
   return file;
 }
 
-Deno.test('withoutAuthenticode: cuts the certificates and clears the directory entry', () => {
+test('withoutAuthenticode: cuts the certificates and clears the directory entry', () => {
   const signed = executable(new Uint8Array(24).fill(0xcc));
   const unsigned = withoutAuthenticode(signed, 'node.exe');
-  assertEquals(unsigned.length, 0x200);
+  assert.equal(unsigned.length, 0x200);
   const view = new DataView(unsigned.buffer, unsigned.byteOffset, unsigned.byteLength);
-  assertEquals(view.getUint32(ENTRY, true), 0);
-  assertEquals(view.getUint32(ENTRY + 4, true), 0);
+  assert.equal(view.getUint32(ENTRY, true), 0);
+  assert.equal(view.getUint32(ENTRY + 4, true), 0);
   // Everything before the certificates is unchanged.
-  assertEquals(unsigned.subarray(ENTRY + 8), signed.subarray(ENTRY + 8, 0x200));
+  assert.deepEqual(unsigned.subarray(ENTRY + 8), signed.subarray(ENTRY + 8, 0x200));
   // The input is left as it was.
-  assertEquals(new DataView(signed.buffer).getUint32(ENTRY + 4, true), 24);
+  assert.equal(new DataView(signed.buffer).getUint32(ENTRY + 4, true), 24);
 });
 
-Deno.test('withoutAuthenticode: returns an unsigned file unchanged', () => {
+test('withoutAuthenticode: returns an unsigned file unchanged', () => {
   const unsigned = executable(new Uint8Array(0));
-  assertEquals(withoutAuthenticode(unsigned, 'node.exe'), unsigned);
+  assert.deepEqual(withoutAuthenticode(unsigned, 'node.exe'), unsigned);
 });
 
-Deno.test('withoutAuthenticode: refuses what it cannot cut safely', () => {
+test('withoutAuthenticode: refuses what it cannot cut safely', () => {
   const signed = executable(new Uint8Array(24));
   const trailing = new Uint8Array(signed.length + 8);
   trailing.set(signed);
-  assertThrows(
-    () => withoutAuthenticode(trailing, 'node.exe'),
-    Error,
-    'node.exe: the certificate table (24 bytes at 512) is not at the end of the file (544 bytes)',
-  );
-  assertThrows(
+  assert.throws(() => withoutAuthenticode(trailing, 'node.exe'), (error: unknown) => {
+    assert.ok(error instanceof Error);
+    assert.ok(
+      error.message.includes(
+        'node.exe: the certificate table (24 bytes at 512) is not at the end of the file (544 bytes)',
+      ),
+      error.message,
+    );
+    return true;
+  });
+  assert.throws(
     () => withoutAuthenticode(executable(new Uint8Array(24), { magic: 0x10b }), 'node.exe'),
-    Error,
-    'node.exe is not a 64-bit (PE32+) executable',
+    (error: unknown) => {
+      assert.ok(error instanceof Error);
+      assert.ok(
+        error.message.includes('node.exe is not a 64-bit (PE32+) executable'),
+        error.message,
+      );
+      return true;
+    },
   );
-  assertThrows(
-    () => withoutAuthenticode(new Uint8Array(0x200), 'node.exe'),
-    Error,
-    'node.exe is not a Windows executable: no "MZ" header',
-  );
+  assert.throws(() => withoutAuthenticode(new Uint8Array(0x200), 'node.exe'), (error: unknown) => {
+    assert.ok(error instanceof Error);
+    assert.ok(
+      error.message.includes('node.exe is not a Windows executable: no "MZ" header'),
+      error.message,
+    );
+    return true;
+  });
 });

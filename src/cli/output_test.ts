@@ -2,7 +2,8 @@
  * Tests for the CLI output: when it is coloured.
  */
 
-import { assertEquals } from '@std/assert';
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
 import process from 'node:process';
 import { applyNoColor, red } from './output.ts';
 
@@ -21,14 +22,14 @@ function withNoColor(value: string | undefined, check: () => void): void {
   }
 }
 
-Deno.test('applyNoColor: NO_COLOR set and not empty turns colours off', () => {
+test('applyNoColor: NO_COLOR set and not empty turns colours off', () => {
   for (const value of ['1', '0', 'true']) {
-    withNoColor(value, () => assertEquals(red('x'), 'x', `NO_COLOR=${value}`));
+    withNoColor(value, () => assert.equal(red('x'), 'x', `NO_COLOR=${value}`));
   }
 });
 
-Deno.test('applyNoColor: NO_COLOR unset or empty leaves colours on', () => {
+test('applyNoColor: NO_COLOR unset or empty leaves colours on', () => {
   for (const value of [undefined, '']) {
-    withNoColor(value, () => assertEquals(red('x'), '\x1b[31mx\x1b[39m', `NO_COLOR=${value}`));
+    withNoColor(value, () => assert.equal(red('x'), '\x1b[31mx\x1b[39m', `NO_COLOR=${value}`));
   }
 });

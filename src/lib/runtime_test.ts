@@ -1,93 +1,97 @@
-import { assertEquals, assertRejects } from '@std/assert';
-import { join } from '@std/path';
+import assert from 'node:assert/strict';
+import { mkdir, readFile, realpath, stat, symlink, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import process from 'node:process';
+import { test } from 'node:test';
+import { makeTempDir, removeDir, runProgram } from '../../tests/e2e/test_helpers.ts';
 import * as runtime from './runtime.ts';
 
-Deno.test('runtime', async (t) => {
-  const dir = await Deno.makeTempDir({ prefix: 'pls-runtime-' });
+test('runtime', async (t) => {
+  const dir = await makeTempDir('pls-runtime-');
 
-  await t.step('args, env and cwd match the process', () => {
-    assertEquals(runtime.args(), Deno.args);
-    assertEquals(runtime.cwd(), Deno.cwd());
+  await t.test('args, env and cwd match the process', () => {
+    assert.deepEqual(runtime.args(), process.argv.slice(2));
+    assert.equal(runtime.cwd(), process.cwd());
 
-    Deno.env.set('PLS_RUNTIME_TEST', 'value');
+    process.env.PLS_RUNTIME_TEST = 'value';
     try {
-      assertEquals(runtime.env('PLS_RUNTIME_TEST'), 'value');
+      assert.equal(runtime.env('PLS_RUNTIME_TEST'), 'value');
     } finally {
-      Deno.env.delete('PLS_RUNTIME_TEST');
+      delete process.env.PLS_RUNTIME_TEST;
     }
-    assertEquals(runtime.env('PLS_RUNTIME_TEST'), undefined);
+    assert.equal(runtime.env('PLS_RUNTIME_TEST'), undefined);
   });
 
-  await t.step('writes and reads text files as UTF-8', async () => {
+  await t.test('writes and reads text files as UTF-8', async () => {
     const path = join(dir, 'file.txt');
     await runtime.writeTextFile(path, 'héllo → 世界\n');
-    assertEquals(await runtime.readTextFile(path), 'héllo → 世界\n');
-    assertEquals(await Deno.readTextFile(path), 'héllo → 世界\n');
+    assert.equal(await runtime.readTextFile(path), 'héllo → 世界\n');
+    assert.equal(await readFile(path, 'utf8'), 'héllo → 世界\n');
   });
 
-  await t.step('writeTextFile replaces the content', async () => {
+  await t.test('writeTextFile replaces the content', async () => {
     const path = join(dir, 'replace.txt');
     await runtime.writeTextFile(path, 'a long first version\n');
     await runtime.writeTextFile(path, 'short\n');
-    assertEquals(await runtime.readTextFile(path), 'short\n');
+    assert.equal(await runtime.readTextFile(path), 'short\n');
   });
 
-  await t.step('readTextFile rejects for a missing file', async () => {
-    await assertRejects(() => runtime.readTextFile(join(dir, 'missing.txt')));
+  await t.test('readTextFile rejects for a missing file', async () => {
+    await assert.rejects(() => runtime.readTextFile(join(dir, 'missing.txt')));
   });
 
-  await t.step('ensureDir creates parents and accepts an existing directory', async () => {
+  await t.test('ensureDir creates parents and accepts an existing directory', async () => {
     const nested = join(dir, 'a', 'b', 'c');
     await runtime.ensureDir(nested);
     await runtime.ensureDir(nested);
-    assertEquals((await Deno.stat(nested)).isDirectory, true);
+    assert.equal((await stat(nested)).isDirectory(), true);
   });
 
-  await t.step('pathExists', async () => {
-    assertEquals(await runtime.pathExists(dir), true);
-    assertEquals(await runtime.pathExists(join(dir, 'file.txt')), true);
-    assertEquals(await runtime.pathExists(join(dir, 'nope')), false);
+  await t.test('pathExists', async () => {
+    assert.equal(await runtime.pathExists(dir), true);
+    assert.equal(await runtime.pathExists(join(dir, 'file.txt')), true);
+    assert.equal(await runtime.pathExists(join(dir, 'nope')), false);
   });
 
-  await t.step('listDirectories names the directories only', async () => {
+  await t.test('listDirectories names the directories only', async () => {
     const packages = join(dir, 'packages');
-    await Deno.mkdir(join(packages, 'a'), { recursive: true });
-    await Deno.mkdir(join(packages, '.hidden'));
-    await Deno.writeTextFile(join(packages, 'README.md'), 'not a directory\n');
-    await Deno.symlink(join(packages, 'a'), join(packages, 'link'));
+    await mkdir(join(packages, 'a'), { recursive: true });
+    await mkdir(join(packages, '.hidden'));
+    await writeFile(join(packages, 'README.md'), 'not a directory\n');
+    await symlink(join(packages, 'a'), join(packages, 'link'));
 
-    assertEquals((await runtime.listDirectories(packages)).sort(), ['.hidden', 'a']);
-    await assertRejects(() => runtime.listDirectories(join(dir, 'missing')));
+    assert.deepEqual((await runtime.listDirectories(packages)).sort(), ['.hidden', 'a']);
+    await assert.rejects(() => runtime.listDirectories(join(dir, 'missing')));
   });
 
-  await t.step('runCommand returns the output and the exit code', async () => {
+  await t.test('runCommand returns the output and the exit code', async () => {
     const ok = await runtime.runCommand('git', ['--version']);
-    assertEquals(ok.code, 0);
-    assertEquals(ok.stdout.startsWith('git version'), true);
-    assertEquals(ok.stderr, '');
+    assert.equal(ok.code, 0);
+    assert.equal(ok.stdout.startsWith('git version'), true);
+    assert.equal(ok.stderr, '');
 
     const failed = await runtime.runCommand('git', ['no-such-subcommand']);
-    assertEquals(failed.code !== 0, true);
-    assertEquals(failed.stderr.includes('no-such-subcommand'), true);
+    assert.equal(failed.code !== 0, true);
+    assert.equal(failed.stderr.includes('no-such-subcommand'), true);
   });
 
-  await t.step('runCommand runs in the given directory', async () => {
+  await t.test('runCommand runs in the given directory', async () => {
     await runtime.runCommand('git', ['init', '--quiet'], { cwd: dir });
     const result = await runtime.runCommand('git', ['rev-parse', '--show-toplevel'], { cwd: dir });
-    assertEquals(result.code, 0);
-    assertEquals(await Deno.realPath(result.stdout.trim()), await Deno.realPath(dir));
+    assert.equal(result.code, 0);
+    assert.equal(await realpath(result.stdout.trim()), await realpath(dir));
   });
 
-  await t.step('runCommand passes arguments without a shell', async () => {
+  await t.test('runCommand passes arguments without a shell', async () => {
     const result = await runtime.runCommand('git', ['config', '--file', 'cfg', 'a.b', '$HOME; x'], {
       cwd: dir,
     });
-    assertEquals(result.code, 0);
+    assert.equal(result.code, 0);
     const read = await runtime.runCommand('git', ['config', '--file', 'cfg', 'a.b'], { cwd: dir });
-    assertEquals(read.stdout, '$HOME; x\n');
+    assert.equal(read.stdout, '$HOME; x\n');
   });
 
-  await t.step('runCommand collects output larger than a pipe buffer', async () => {
+  await t.test('runCommand collects output larger than a pipe buffer', async () => {
     const big = 'x'.repeat(3 * 1024 * 1024);
     await runtime.writeTextFile(join(dir, 'big.txt'), big);
     const result = await runtime.runCommand(
@@ -95,37 +99,37 @@ Deno.test('runtime', async (t) => {
       ['--no-pager', 'grep', '--no-index', '-h', 'x', 'big.txt'],
       { cwd: dir },
     );
-    assertEquals(result.code, 0);
-    assertEquals(result.stdout.length, big.length + 1);
+    assert.equal(result.code, 0);
+    assert.equal(result.stdout.length, big.length + 1);
   });
 
-  await t.step('runCommand rejects when the program does not exist', async () => {
-    await assertRejects(() => runtime.runCommand('pls-no-such-program', []));
+  await t.test('runCommand rejects when the program does not exist', async () => {
+    await assert.rejects(() => runtime.runCommand('pls-no-such-program', []));
   });
 
-  await Deno.remove(dir, { recursive: true });
+  await removeDir(dir);
 });
 
-Deno.test('runtime: runCommandWithNode behaves like runCommand', async (t) => {
-  const dir = await Deno.makeTempDir({ prefix: 'pls-runtime-node-' });
+test('runtime: runCommandWithNode behaves like runCommand', async (t) => {
+  const dir = await makeTempDir('pls-runtime-node-');
 
-  await t.step('output, exit code and working directory', async () => {
+  await t.test('output, exit code and working directory', async () => {
     const ok = await runtime.runCommandWithNode('git', ['--version']);
-    assertEquals(ok.code, 0);
-    assertEquals(ok.stdout.startsWith('git version'), true);
+    assert.equal(ok.code, 0);
+    assert.equal(ok.stdout.startsWith('git version'), true);
 
     const failed = await runtime.runCommandWithNode('git', ['no-such-subcommand']);
-    assertEquals(failed.code !== 0, true);
-    assertEquals(failed.stderr.includes('no-such-subcommand'), true);
+    assert.equal(failed.code !== 0, true);
+    assert.equal(failed.stderr.includes('no-such-subcommand'), true);
 
     await runtime.runCommandWithNode('git', ['init', '--quiet'], { cwd: dir });
     const top = await runtime.runCommandWithNode('git', ['rev-parse', '--show-toplevel'], {
       cwd: dir,
     });
-    assertEquals(await Deno.realPath(top.stdout.trim()), await Deno.realPath(dir));
+    assert.equal(await realpath(top.stdout.trim()), await realpath(dir));
   });
 
-  await t.step('output larger than a pipe buffer', async () => {
+  await t.test('output larger than a pipe buffer', async () => {
     const big = 'x'.repeat(3 * 1024 * 1024);
     await runtime.writeTextFile(join(dir, 'big.txt'), big);
     const result = await runtime.runCommandWithNode(
@@ -133,18 +137,18 @@ Deno.test('runtime: runCommandWithNode behaves like runCommand', async (t) => {
       ['--no-pager', 'grep', '--no-index', '-h', 'x', 'big.txt'],
       { cwd: dir },
     );
-    assertEquals(result.stdout.length, big.length + 1);
+    assert.equal(result.stdout.length, big.length + 1);
   });
 
-  await t.step('rejects when the program does not exist', async () => {
-    await assertRejects(() => runtime.runCommandWithNode('pls-no-such-program', []));
+  await t.test('rejects when the program does not exist', async () => {
+    await assert.rejects(() => runtime.runCommandWithNode('pls-no-such-program', []));
   });
 
-  await Deno.remove(dir, { recursive: true });
+  await removeDir(dir);
 });
 
-Deno.test('runtime: runShell runs a command line with added variables', async (t) => {
-  const dir = await Deno.makeTempDir({ prefix: 'pls-runtime-shell-' });
+test('runtime: runShell runs a command line with added variables', async (t) => {
+  const dir = await makeTempDir('pls-runtime-shell-');
   const commandLine = 'printf %s "$PLS_TAG" > tag.txt && exit 3';
 
   for (
@@ -157,36 +161,69 @@ Deno.test('runtime: runShell runs a command line with added variables', async (t
       ],
     ] as const
   ) {
-    await t.step(`${name}: exit code, variables, working directory`, async () => {
-      assertEquals(await run(), 3);
+    await t.test(`${name}: exit code, variables, working directory`, async () => {
+      assert.equal(await run(), 3);
       const tag = await runtime.readTextFile(join(dir, 'tag.txt'));
-      assertEquals(tag, name === 'runShell' ? 'v1.2.3' : 'v1.2.4');
+      assert.equal(tag, name === 'runShell' ? 'v1.2.3' : 'v1.2.4');
     });
   }
 
-  await t.step('keeps the rest of the environment', async () => {
-    assertEquals(await runtime.runShell('test -n "$PATH"', {}), 0);
+  await t.test('keeps the rest of the environment', async () => {
+    assert.equal(await runtime.runShell('test -n "$PATH"', {}), 0);
   });
 
-  await Deno.remove(dir, { recursive: true });
+  await removeDir(dir);
 });
+
+/**
+ * Run runtime.runCommand('git', ['--version']) in a Deno that has only the
+ * given permissions, as a user who grants pls only what it needs starts it.
+ * What it did: the result, or the message it rejected with.
+ */
+async function runGitWithDenoPermissions(
+  permissions: string[],
+): Promise<{ result?: runtime.CommandResult; rejected?: string }> {
+  const dir = await makeTempDir('pls-runtime-permissions-');
+  try {
+    const script = join(dir, 'run_git.ts');
+    await writeFile(
+      script,
+      `import { runCommand } from ${JSON.stringify(new URL('./runtime.ts', import.meta.url).href)};
+try {
+  console.log(JSON.stringify({ result: await runCommand('git', ['--version']) }));
+} catch (error) {
+  console.log(JSON.stringify({ rejected: error instanceof Error ? error.message : String(error) }));
+}
+`,
+    );
+    // The deno on PATH, by name: Deno's node:child_process starts its own
+    // executable (process.execPath) as if it were Node, with every permission.
+    const deno = await runProgram(
+      'deno',
+      ['run', '--no-prompt', '--no-config', ...permissions, script],
+      { cwd: dir },
+    );
+    assert.equal(deno.code, 0, deno.stderr);
+    return JSON.parse(deno.stdout);
+  } finally {
+    await removeDir(dir);
+  }
+}
 
 // A user who grants pls only what it needs (git, and the variables it reads)
 // must still get git started. Deno's node:child_process cannot do that.
-Deno.test({
-  name: 'runtime: runCommand starts git without unrestricted env permission',
-  permissions: { run: ['git'], env: ['GITHUB_TOKEN'] },
-  async fn() {
-    const result = await runtime.runCommand('git', ['--version']);
-    assertEquals(result.code, 0);
-    assertEquals(result.stdout.startsWith('git version'), true);
-  },
+test('runtime: runCommand starts git without unrestricted env permission', async () => {
+  const { result, rejected } = await runGitWithDenoPermissions([
+    '--allow-run=git',
+    '--allow-env=GITHUB_TOKEN',
+  ]);
+  assert.equal(rejected, undefined);
+  assert.equal(result?.code, 0);
+  assert.equal(result?.stdout.startsWith('git version'), true);
 });
 
-Deno.test({
-  name: 'runtime: a program pls may not run is an error, not an empty answer',
-  permissions: { run: false },
-  async fn() {
-    await assertRejects(() => runtime.runCommand('git', ['--version']));
-  },
+test('runtime: a program pls may not run is an error, not an empty answer', async () => {
+  const { result, rejected } = await runGitWithDenoPermissions([]);
+  assert.equal(result, undefined);
+  assert.equal(typeof rejected, 'string');
 });

@@ -248,9 +248,9 @@ function calculateBump(commits: Commit[]): BumpType | null {
 Every module needs tests. Test files live next to implementation: `foo.ts` → `foo_test.ts`
 
 ```bash
-./scripts/test                # Run all tests
+./scripts/test                # Run all tests on Deno
 ./scripts/test src/domain/    # Run the tests of one directory
-./scripts/test_node           # Run the process tests on Node (after `npm ci`)
+./scripts/test_node           # Run all tests on Node (after `npm ci`)
 ```
 
 Test patterns:
@@ -259,17 +259,19 @@ Test patterns:
 - Integration tests with temp directories for file operations
 - A local HTTP server in place of the GitHub API for client tests (`src/clients/github_test.ts`)
 
-The tests that start pls as a process (`src/cli/main_test.ts`, `tests/e2e/json_output_test.ts`,
-`tests/e2e/workspace_test.ts`) and the tests of the simulated GitHub (`sim/github/server_test.ts`)
-use `node:test`, `node:assert/strict` and other `node:` modules only, so they run on Node (22.21,
-the oldest pls runs on, to 26) and on Deno, on Linux, macOS and Windows. `./scripts/test_node` runs
-them on Node; `./scripts/test` runs them with the rest. Node finds the `@std` packages they import
-in `node_modules`, which `npm ci` fills from `package.json` (JSR's npm registry, `.npmrc`). Deno
-keeps to its own cache (`"nodeModulesDir": "none"` in `deno.json`).
+Every test uses `node:test`, `node:assert/strict` and other `node:` modules only, so all of them run
+on Node (22.21, the oldest pls runs on, to 26) and on Deno, on Linux, macOS and Windows.
+`./scripts/test_node` runs every `*_test.ts` on Node; `./scripts/test` runs the same files on Deno.
+Node finds the `@std` packages they import in `node_modules`, which `npm ci` fills from
+`package.json` (JSR's npm registry, `.npmrc`). Deno keeps to its own cache
+(`"nodeModulesDir": "none"` in `deno.json`). A few tests start `deno` whatever runs them (what pls
+does on Deno with few permissions, what `deno fmt` does with a changelog), so `deno` must be on PATH
+for Node too.
 
-They run the source with Deno by default. `PLS_UNDER_TEST` picks a built pls instead, as
-`scripts/install_npm_build` installs the npm packages that `scripts/build_npm.ts` built:
-`PLS_UNDER_TEST=npm` runs the npm package with the Node that runs the tests, and
+The tests that start pls as a process (`src/cli/main_test.ts`, `tests/e2e/json_output_test.ts`,
+`tests/e2e/workspace_test.ts`) run the source with Deno by default. `PLS_UNDER_TEST` picks a built
+pls instead, as `scripts/install_npm_build` installs the npm packages that `scripts/build_npm.ts`
+built: `PLS_UNDER_TEST=npm` runs the npm package with the Node that runs the tests, and
 `PLS_UNDER_TEST=executable` its single executable. The simulator's scenarios take
 `PLS_UNDER_TEST=executable` too. CI runs the tests on every platform pls ships for, with the
 packages that are published.
@@ -331,7 +333,7 @@ deno run -A src/cli/main.ts prep --execute
 ./scripts/format            # Format code (NOT deno fmt)
 ./scripts/lint              # Format check + lint + type check (NOT deno lint)
 ./scripts/test              # Run tests (NOT deno test)
-./scripts/test_node         # Run the process tests on Node (NOT node --test)
+./scripts/test_node         # Run all tests on Node (NOT node --test)
 
 # CI (runs lint + test)
 deno task ci

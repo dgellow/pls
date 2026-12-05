@@ -1,18 +1,19 @@
 #!/bin/sh
 set -e
 
-# The tests that start pls as a process, and the simulated GitHub they run
-# against, on Node: `node --test`, which runs the TypeScript files as they are.
+# Every test of the repository on Node: `node --test`, which runs the
+# TypeScript files as they are. ./scripts/test runs the same files on Deno.
 #
 #   scripts/test_node                             # pls from source, run by the deno on PATH
 #   PLS_UNDER_TEST=npm scripts/test_node          # the npm package, run by this Node
 #   PLS_UNDER_TEST=executable scripts/test_node   # the npm package's executable
 #
 # The last two run what scripts/install_npm_build installed. See plsCommand()
-# in tests/e2e/test_helpers.ts.
+# in tests/e2e/test_helpers.ts. Some tests start deno whatever PLS_UNDER_TEST
+# says (what pls does on Deno with few permissions, what deno fmt does with
+# a changelog), so deno must be on PATH.
 #
 # Options go to `node --test`, e.g. scripts/test_node --test-name-pattern=json-output
-# Everything else runs with ./scripts/test (Deno), which runs these files too.
 
 cd "$(dirname "$0")/.."
 
@@ -25,14 +26,17 @@ if ! node -e 'const [a, b] = process.versions.node.split(".").map(Number); proce
   echo "The tests run on Node 22.21 or later; this is Node $(node --version). Put a later Node first on PATH." >&2
   exit 1
 fi
-if [ ! -d node_modules/@std/path ] || [ ! -d node_modules/@std/jsonc ]; then
-  echo "The @std packages are not installed in node_modules. Run \`npm ci\`, then this script again." >&2
-  exit 1
-fi
+for package in cli fmt jsonc path; do
+  if [ ! -d "node_modules/@std/$package" ]; then
+    echo "The @std packages are not installed in node_modules. Run \`npm ci\`, then this script again." >&2
+    exit 1
+  fi
+done
 
+# Every *_test.ts. The patterns do not enter directories whose name starts
+# with a dot, such as sim/.cache, where the simulator installs the tools it runs.
 exec node --test "$@" \
-  src/cli/main_test.ts \
-  tests/e2e/json_output_test.ts \
-  tests/e2e/workspace_test.ts \
-  sim/github/server_test.ts \
-  sim/actions/shell_test.ts
+  'src/**/*_test.ts' \
+  'tests/**/*_test.ts' \
+  'scripts/**/*_test.ts' \
+  'sim/**/*_test.ts'

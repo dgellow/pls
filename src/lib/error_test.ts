@@ -2,45 +2,46 @@
  * Tests for PlsError.
  */
 
-import { assertEquals, assertInstanceOf } from '@std/assert';
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
 import { PlsError } from './error.ts';
 
-Deno.test('PlsError', async (t) => {
-  await t.step('creates error with message and code', () => {
+test('PlsError', async (t) => {
+  await t.test('creates error with message and code', () => {
     const error = new PlsError('Something went wrong', 'TEST_ERROR');
 
-    assertInstanceOf(error, Error);
-    assertInstanceOf(error, PlsError);
-    assertEquals(error.message, 'Something went wrong');
-    assertEquals(error.code, 'TEST_ERROR');
-    assertEquals(error.name, 'PlsError');
-    assertEquals(error.details, undefined);
+    assert.ok(error instanceof Error);
+    assert.ok(error instanceof PlsError);
+    assert.equal(error.message, 'Something went wrong');
+    assert.equal(error.code, 'TEST_ERROR');
+    assert.equal(error.name, 'PlsError');
+    assert.equal(error.details, undefined);
   });
 
-  await t.step('creates error with details', () => {
+  await t.test('creates error with details', () => {
     const error = new PlsError('Invalid version', 'VERSION_ERROR', {
       input: 'abc',
       expected: 'semver',
     });
 
-    assertEquals(error.message, 'Invalid version');
-    assertEquals(error.code, 'VERSION_ERROR');
-    assertEquals(error.details, { input: 'abc', expected: 'semver' });
+    assert.equal(error.message, 'Invalid version');
+    assert.equal(error.code, 'VERSION_ERROR');
+    assert.deepEqual(error.details, { input: 'abc', expected: 'semver' });
   });
 
-  await t.step('has correct stack trace', () => {
+  await t.test('has correct stack trace', () => {
     const error = new PlsError('Test', 'TEST');
-    assertEquals(typeof error.stack, 'string');
-    assertEquals(error.stack?.includes('PlsError'), true);
+    assert.equal(typeof error.stack, 'string');
+    assert.equal(error.stack?.includes('PlsError'), true);
   });
 
-  await t.step('can be caught as Error', () => {
+  await t.test('can be caught as Error', () => {
     try {
       throw new PlsError('Test error', 'TEST');
     } catch (e) {
-      assertInstanceOf(e, Error);
+      assert.ok(e instanceof Error);
       if (e instanceof PlsError) {
-        assertEquals(e.code, 'TEST');
+        assert.equal(e.code, 'TEST');
       }
     }
   });

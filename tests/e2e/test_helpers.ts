@@ -1,8 +1,8 @@
 /**
  * Shared test helpers for integration/e2e tests.
  *
- * Provides createTestRepo(), run(), runProgram(), gitEnvironment() and
- * plsCommand() used across test files. Written against node: APIs, so the
+ * Provides createTestRepo(), run(), runProgram(), gitEnvironment(),
+ * plsCommand() and denoExecutable() used across test files. Written against node: APIs, so the
  * tests that use them run on Node and on Deno, on Linux, macOS and Windows.
  */
 
@@ -38,10 +38,8 @@ const INSTALLED = fileURLToPath(
 export function plsCommand(): string[] {
   const underTest = process.env.PLS_UNDER_TEST ?? 'source';
   switch (underTest) {
-    case 'source': {
-      const deno = process.versions.deno === undefined ? 'deno' : process.execPath;
-      return [deno, 'run', '-A', MAIN];
-    }
+    case 'source':
+      return [denoExecutable(), 'run', '-A', MAIN];
     case 'npm': {
       if (process.versions.deno !== undefined) {
         throw new Error(
@@ -65,6 +63,14 @@ export function plsCommand(): string[] {
     default:
       throw new Error(`PLS_UNDER_TEST is "${underTest}". Use source, npm or executable.`);
   }
+}
+
+/**
+ * The Deno to start: the one that runs the tests, or under Node the `deno` on
+ * PATH. For the tests of what pls does on Deno, and of what deno fmt does.
+ */
+export function denoExecutable(): string {
+  return process.versions.deno === undefined ? 'deno' : process.execPath;
 }
 
 /** A file of the installed npm packages, which must exist. */

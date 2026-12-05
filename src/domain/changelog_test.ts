@@ -2,7 +2,16 @@
  * Tests for changelog generation.
  */
 
-import { assertEquals } from '@std/assert';
+import assert from 'node:assert/strict';
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import {
+  denoExecutable,
+  makeTempDir,
+  removeDir,
+  runProgram,
+} from '../../tests/e2e/test_helpers.ts';
 import {
   changelogEntryNotes,
   extractChangelogEntry,
@@ -33,23 +42,23 @@ const makeCommit = (
   merge: false,
 });
 
-Deno.test('generateCommitList', async (t) => {
-  await t.step('generates list with commit info', () => {
+test('generateCommitList', async (t) => {
+  await t.test('generates list with commit info', () => {
     const commits = [makeCommit('feat', 'add feature')];
     const result = generateCommitList(commits);
 
-    assertEquals(result.includes('feat:'), true);
-    assertEquals(result.includes('add feature'), true);
+    assert.equal(result.includes('feat:'), true);
+    assert.equal(result.includes('add feature'), true);
   });
 
-  await t.step('includes scope in output', () => {
+  await t.test('includes scope in output', () => {
     const commits = [makeCommit('fix', 'resolve issue', 'api')];
     const result = generateCommitList(commits);
 
-    assertEquals(result.includes('fix(api):'), true);
+    assert.equal(result.includes('fix(api):'), true);
   });
 
-  await t.step('handles multiple commits', () => {
+  await t.test('handles multiple commits', () => {
     const commits = [
       makeCommit('feat', 'feature one'),
       makeCommit('fix', 'fix one'),
@@ -57,17 +66,17 @@ Deno.test('generateCommitList', async (t) => {
     ];
     const result = generateCommitList(commits);
 
-    assertEquals(result.includes('feature one'), true);
-    assertEquals(result.includes('fix one'), true);
-    assertEquals(result.includes('feature two'), true);
+    assert.equal(result.includes('feature one'), true);
+    assert.equal(result.includes('fix one'), true);
+    assert.equal(result.includes('feature two'), true);
   });
 
-  await t.step('returns empty string for no commits', () => {
-    assertEquals(generateCommitList([]), '');
+  await t.test('returns empty string for no commits', () => {
+    assert.equal(generateCommitList([]), '');
   });
 
-  await t.step('marks a breaking change as its header does', () => {
-    assertEquals(
+  await t.test('marks a breaking change as its header does', () => {
+    assert.equal(
       generateCommitList([
         makeCommit('feat', 'drop v1', 'api', true),
         makeCommit(null, 'Rewrite the parser', null, true),
@@ -76,14 +85,14 @@ Deno.test('generateCommitList', async (t) => {
     );
   });
 
-  await t.step('lists a commit without a type by its header alone', () => {
+  await t.test('lists a commit without a type by its header alone', () => {
     const commits = [makeCommit(null, 'Core: keep the handler')];
-    assertEquals(generateCommitList(commits), '- Core: keep the handler');
+    assert.equal(generateCommitList(commits), '- Core: keep the handler');
   });
 });
 
-Deno.test('generateReleaseNotes', async (t) => {
-  await t.step('generates release notes from bump', () => {
+test('generateReleaseNotes', async (t) => {
+  await t.test('generates release notes from bump', () => {
     const bump: VersionBump = {
       from: '1.0.0',
       to: '1.1.0',
@@ -95,12 +104,12 @@ Deno.test('generateReleaseNotes', async (t) => {
     };
     const result = generateReleaseNotes(bump);
 
-    assertEquals(result.includes('## 1.1.0'), true);
-    assertEquals(result.includes('feature one'), true);
-    assertEquals(result.includes('fix one'), true);
+    assert.equal(result.includes('## 1.1.0'), true);
+    assert.equal(result.includes('feature one'), true);
+    assert.equal(result.includes('fix one'), true);
   });
 
-  await t.step('includes breaking changes section', () => {
+  await t.test('includes breaking changes section', () => {
     const bump: VersionBump = {
       from: '1.0.0',
       to: '2.0.0',
@@ -109,13 +118,13 @@ Deno.test('generateReleaseNotes', async (t) => {
     };
     const result = generateReleaseNotes(bump);
 
-    assertEquals(result.includes('Breaking Changes'), true);
-    assertEquals(result.includes('breaking feature'), true);
+    assert.equal(result.includes('Breaking Changes'), true);
+    assert.equal(result.includes('breaking feature'), true);
   });
 });
 
-Deno.test('generateChangelog', async (t) => {
-  await t.step('generates changelog sections by type', () => {
+test('generateChangelog', async (t) => {
+  await t.test('generates changelog sections by type', () => {
     const bump: VersionBump = {
       from: '1.0.0',
       to: '1.1.0',
@@ -127,13 +136,13 @@ Deno.test('generateChangelog', async (t) => {
     };
     const result = generateChangelog(bump);
 
-    assertEquals(result.includes('Features'), true);
-    assertEquals(result.includes('Bug Fixes'), true);
-    assertEquals(result.includes('new feature'), true);
-    assertEquals(result.includes('bug fix'), true);
+    assert.equal(result.includes('Features'), true);
+    assert.equal(result.includes('Bug Fixes'), true);
+    assert.equal(result.includes('new feature'), true);
+    assert.equal(result.includes('bug fix'), true);
   });
 
-  await t.step('shows breaking changes first', () => {
+  await t.test('shows breaking changes first', () => {
     const bump: VersionBump = {
       from: '1.0.0',
       to: '2.0.0',
@@ -148,10 +157,10 @@ Deno.test('generateChangelog', async (t) => {
     const breakingIndex = result.indexOf('Breaking Changes');
     const featuresIndex = result.indexOf('Features');
 
-    assertEquals(breakingIndex < featuresIndex, true);
+    assert.equal(breakingIndex < featuresIndex, true);
   });
 
-  await t.step('lists commits without a type under Other Changes, by their whole header', () => {
+  await t.test('lists commits without a type under Other Changes, by their whole header', () => {
     const bump: VersionBump = {
       from: '0.2.1',
       to: '0.2.2',
@@ -163,7 +172,7 @@ Deno.test('generateChangelog', async (t) => {
         makeCommit('chore', 'update deps'),
       ],
     };
-    assertEquals(
+    assert.equal(
       generateChangelog(bump),
       [
         '### Bug Fixes',
@@ -182,15 +191,15 @@ Deno.test('generateChangelog', async (t) => {
     );
   });
 
-  await t.step('gives every commit type a place in the section order', () => {
+  await t.test('gives every commit type a place in the section order', () => {
     for (const type of COMMIT_TYPES) {
-      assertEquals(SECTION_ORDER.includes(type), true, type);
+      assert.equal(SECTION_ORDER.includes(type), true, type);
     }
-    assertEquals(SECTION_ORDER.includes(null), true);
-    assertEquals(SECTION_ORDER.length, COMMIT_TYPES.length + 1);
+    assert.equal(SECTION_ORDER.includes(null), true);
+    assert.equal(SECTION_ORDER.length, COMMIT_TYPES.length + 1);
   });
 
-  await t.step('ends each entry with the reference to its commit when given one', () => {
+  await t.test('ends each entry with the reference to its commit when given one', () => {
     const bump: VersionBump = {
       from: '1.0.0',
       to: '2.0.0',
@@ -200,14 +209,14 @@ Deno.test('generateChangelog', async (t) => {
         { ...makeCommit('fix', 'drop v1', null, true), rev: 'r2' },
       ],
     };
-    assertEquals(
+    assert.equal(
       generateChangelog(bump, (rev) => `<${rev}>`),
       '### ⚠️ Breaking Changes\n\n- drop v1 (<r2>)\n\n### Features\n\n- **cli:** add export (<r1>)',
     );
-    assertEquals(generateChangelog(bump).includes('<r'), false);
+    assert.equal(generateChangelog(bump).includes('<r'), false);
   });
 
-  await t.step('puts the BREAKING CHANGE description under a breaking entry', () => {
+  await t.test('puts the BREAKING CHANGE description under a breaking entry', () => {
     const bump: VersionBump = {
       from: '1.0.0',
       to: '2.0.0',
@@ -220,13 +229,13 @@ Deno.test('generateChangelog', async (t) => {
         },
       ],
     };
-    assertEquals(
+    assert.equal(
       generateReleaseNotes(bump),
       '## 2.0.0\n\n### ⚠️ Breaking Changes\n\n- refuse a taken tag\n\n' +
         '  `pls release` fails when the tag exists.\\\n  \\- Delete the tag.',
     );
     // The release PR shows the same entry, with the commit reference.
-    assertEquals(
+    assert.equal(
       generateChangelog(bump, (rev) => rev).startsWith(
         '### ⚠️ Breaking Changes\n\n- refuse a taken tag (r1)\n\n  `pls release` fails',
       ),
@@ -234,7 +243,7 @@ Deno.test('generateChangelog', async (t) => {
     );
   });
 
-  await t.step('leaves commit bodies out: the commit holds them', () => {
+  await t.test('leaves commit bodies out: the commit holds them', () => {
     const bump: VersionBump = {
       from: '1.0.0',
       to: '1.1.0',
@@ -243,10 +252,10 @@ Deno.test('generateChangelog', async (t) => {
         makeCommit('feat', 'add export', null, false, 'Why and how.\n\nCo-authored-by: B <b@x>'),
       ],
     };
-    assertEquals(generateChangelog(bump), '### Features\n\n- add export');
+    assert.equal(generateChangelog(bump), '### Features\n\n- add export');
   });
 
-  await t.step('returns empty for empty commits', () => {
+  await t.test('returns empty for empty commits', () => {
     const bump: VersionBump = {
       from: '1.0.0',
       to: '1.1.0',
@@ -254,7 +263,7 @@ Deno.test('generateChangelog', async (t) => {
       commits: [],
     };
     const result = generateChangelog(bump);
-    assertEquals(result, '');
+    assert.equal(result, '');
   });
 });
 
@@ -262,34 +271,31 @@ Deno.test('generateChangelog', async (t) => {
  * deno fmt leaves `content` unchanged, with each of its prose wrap modes and
  * at each line width from its default (80) up.
  */
-async function assertDenoFmtCompatible(content: string, label: string) {
+async function assertDenoFmtCompatible(content: string, label: string): Promise<void> {
   for (const proseWrap of ['always', 'never', 'preserve']) {
     for (const lineWidth of [80, 100, 120]) {
-      const dir = await Deno.makeTempDir();
+      const dir = await makeTempDir('pls-changelog-');
       try {
-        await Deno.writeTextFile(
-          `${dir}/deno.json`,
-          JSON.stringify({ fmt: { proseWrap, lineWidth } }),
-        );
-        await Deno.writeTextFile(`${dir}/CHANGELOG.md`, content);
-        await new Deno.Command(Deno.execPath(), {
-          args: ['fmt', '--quiet', '--config', `${dir}/deno.json`, `${dir}/CHANGELOG.md`],
-        }).output();
-        const formatted = await Deno.readTextFile(`${dir}/CHANGELOG.md`);
-        assertEquals(
+        const config = join(dir, 'deno.json');
+        const file = join(dir, 'CHANGELOG.md');
+        await writeFile(config, JSON.stringify({ fmt: { proseWrap, lineWidth } }));
+        await writeFile(file, content);
+        await runProgram(denoExecutable(), ['fmt', '--quiet', '--config', config, file]);
+        const formatted = await readFile(file, 'utf8');
+        assert.equal(
           formatted,
           content,
           `${label}: changed by deno fmt (${proseWrap}, ${lineWidth})`,
         );
       } finally {
-        await Deno.remove(dir, { recursive: true });
+        await removeDir(dir);
       }
     }
   }
 }
 
-Deno.test('changelog output is deno fmt compatible', async (t) => {
-  await t.step('simple commits', async () => {
+test('changelog output is deno fmt compatible', async (t) => {
+  await t.test('simple commits', async () => {
     const bump: VersionBump = {
       from: '1.0.0',
       to: '1.1.0',
@@ -304,7 +310,7 @@ Deno.test('changelog output is deno fmt compatible', async (t) => {
     await assertDenoFmtCompatible(changelog, 'simple commits');
   });
 
-  await t.step('commit with body', async () => {
+  await t.test('commit with body', async () => {
     const bump: VersionBump = {
       from: '1.0.0',
       to: '1.1.0',
@@ -324,7 +330,7 @@ Deno.test('changelog output is deno fmt compatible', async (t) => {
     await assertDenoFmtCompatible(changelog, 'commit with body');
   });
 
-  await t.step('breaking change with body', async () => {
+  await t.test('breaking change with body', async () => {
     const bump: VersionBump = {
       from: '1.0.0',
       to: '2.0.0',
@@ -344,7 +350,7 @@ Deno.test('changelog output is deno fmt compatible', async (t) => {
     await assertDenoFmtCompatible(changelog, 'breaking change with body');
   });
 
-  await t.step('breaking changes with BREAKING CHANGE descriptions', async () => {
+  await t.test('breaking changes with BREAKING CHANGE descriptions', async () => {
     const note = (text: string) => ({
       ...makeCommit('fix', `refuse ${text.slice(0, 10)}`, null, true),
       breakingNotes: [text],
@@ -363,7 +369,7 @@ Deno.test('changelog output is deno fmt compatible', async (t) => {
     await assertDenoFmtCompatible(changelog, 'breaking change descriptions');
   });
 
-  await t.step('a subject longer than the line width', async () => {
+  await t.test('a subject longer than the line width', async () => {
     const bump: VersionBump = {
       from: '1.0.0',
       to: '1.0.1',
@@ -380,7 +386,7 @@ Deno.test('changelog output is deno fmt compatible', async (t) => {
     await assertDenoFmtCompatible(changelog, 'long subject');
   });
 
-  await t.step('multiple sections', async () => {
+  await t.test('multiple sections', async () => {
     const bump: VersionBump = {
       from: '1.0.0',
       to: '1.1.0',
@@ -398,7 +404,7 @@ Deno.test('changelog output is deno fmt compatible', async (t) => {
     await assertDenoFmtCompatible(changelog, 'multiple sections');
   });
 
-  await t.step('appending to existing changelog', async () => {
+  await t.test('appending to existing changelog', async () => {
     const bump: VersionBump = {
       from: '1.0.0',
       to: '1.1.0',
@@ -412,7 +418,7 @@ Deno.test('changelog output is deno fmt compatible', async (t) => {
   });
 });
 
-Deno.test('extractChangelogEntry', async (t) => {
+test('extractChangelogEntry', async (t) => {
   const changelog = [
     '# Changelog',
     '',
@@ -432,37 +438,37 @@ Deno.test('extractChangelogEntry', async (t) => {
     '',
   ].join('\n');
 
-  await t.step('returns the heading and everything up to the next entry', () => {
-    assertEquals(
+  await t.test('returns the heading and everything up to the next entry', () => {
+    assert.equal(
       extractChangelogEntry(changelog, '1.1.0'),
       '## 1.1.0\n\n### Features\n\n- add export command\n\n### Bug Fixes\n\n- handle empty input',
     );
   });
 
-  await t.step('returns the last entry up to the end of the file', () => {
-    assertEquals(extractChangelogEntry(changelog, '1.0.0'), '## 1.0.0\n\n- Initial release');
+  await t.test('returns the last entry up to the end of the file', () => {
+    assert.equal(extractChangelogEntry(changelog, '1.0.0'), '## 1.0.0\n\n- Initial release');
   });
 
-  await t.step('does not match a version that only starts the same', () => {
-    assertEquals(extractChangelogEntry('## 1.1.0-beta.0\n\n- x\n', '1.1.0'), null);
+  await t.test('does not match a version that only starts the same', () => {
+    assert.equal(extractChangelogEntry('## 1.1.0-beta.0\n\n- x\n', '1.1.0'), null);
   });
 
-  await t.step('returns null when there is no such entry', () => {
-    assertEquals(extractChangelogEntry(changelog, '2.0.0'), null);
-    assertEquals(extractChangelogEntry('Version changed from 1.0.0 to 1.1.0\n', '1.1.0'), null);
+  await t.test('returns null when there is no such entry', () => {
+    assert.equal(extractChangelogEntry(changelog, '2.0.0'), null);
+    assert.equal(extractChangelogEntry('Version changed from 1.0.0 to 1.1.0\n', '1.1.0'), null);
   });
 });
 
-Deno.test('changelogEntryNotes is the entry without its heading', () => {
+test('changelogEntryNotes is the entry without its heading', () => {
   const changelog = '# Changelog\n\n## 1.1.0\n\n### Features\n\n- add x\n\n## 1.0.0\n\n- y\n';
-  assertEquals(changelogEntryNotes(changelog, '1.1.0'), '### Features\n\n- add x');
-  assertEquals(changelogEntryNotes(changelog, '1.0.0'), '- y');
-  assertEquals(changelogEntryNotes(changelog, '2.0.0'), null);
-  assertEquals(changelogEntryNotes('## 1.2.0\n', '1.2.0'), null);
+  assert.equal(changelogEntryNotes(changelog, '1.1.0'), '### Features\n\n- add x');
+  assert.equal(changelogEntryNotes(changelog, '1.0.0'), '- y');
+  assert.equal(changelogEntryNotes(changelog, '2.0.0'), null);
+  assert.equal(changelogEntryNotes('## 1.2.0\n', '1.2.0'), null);
 });
 
-Deno.test('retitleChangelogEntry changes only the heading', () => {
-  assertEquals(
+test('retitleChangelogEntry changes only the heading', () => {
+  assert.equal(
     retitleChangelogEntry('## 1.1.0\n\n### Features\n\n- add 1.1.0 support', '1.1.0-beta.0'),
     '## 1.1.0-beta.0\n\n### Features\n\n- add 1.1.0 support',
   );

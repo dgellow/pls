@@ -8,6 +8,10 @@
  * ever runs inside simulated Actions workflows or in a developer's clone.
  */
 
+import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import process from 'node:process';
 import { type Endpoints, GitHubSim } from '../github/server.ts';
 import type { CommitInfo } from '../github/git.ts';
 import type {
@@ -92,10 +96,10 @@ export class World {
     w.contributor = w.model.user('contributor');
     w.pat = w.model.mintToken('pat', w.maintainer);
     w.contributorPat = w.model.mintToken('pat', w.contributor);
-    w.home = await Deno.makeTempDir({ prefix: 'pls-sim-devhome-' });
-    w.dev = await Deno.makeTempDir({ prefix: 'pls-sim-dev-' });
-    await Deno.writeTextFile(
-      `${w.home}/.gitconfig`,
+    w.home = await mkdtemp(join(tmpdir(), 'pls-sim-devhome-'));
+    w.dev = await mkdtemp(join(tmpdir(), 'pls-sim-dev-'));
+    await writeFile(
+      join(w.home, '.gitconfig'),
       `[user]\n\tname = maintainer\n\temail = ${w.maintainer.email}\n[init]\n\tdefaultBranch = main\n` +
         `[advice]\n\tdetachedHead = false\n`,
     );
@@ -122,7 +126,7 @@ export class World {
   async close(): Promise<void> {
     await this.sim.close();
     for (const dir of [this.dev, this.home]) {
-      if (dir) await Deno.remove(dir, { recursive: true }).catch(() => {});
+      if (dir) await rm(dir, { recursive: true, force: true }).catch(() => {});
     }
   }
 
@@ -144,7 +148,7 @@ export class World {
     const r = await runShell(script, {
       cwd: opts.cwd ?? this.dev,
       env: {
-        PATH: Deno.env.get('PATH') ?? '',
+        PATH: process.env.PATH ?? '',
         HOME: this.home,
         LANG: 'C.UTF-8',
         NO_PROXY: '127.0.0.1,localhost',
@@ -179,15 +183,15 @@ export class World {
     for (const [path, value] of Object.entries(files)) {
       const full = `${dir}/${path}`;
       if (value === null) {
-        await Deno.remove(full).catch(() => {});
+        await rm(full).catch(() => {});
         continue;
       }
-      await Deno.mkdir(full.slice(0, full.lastIndexOf('/')), { recursive: true });
-      if (value instanceof Uint8Array) await Deno.writeFile(full, value);
-      else if (typeof value === 'string') await Deno.writeTextFile(full, value);
+      await mkdir(full.slice(0, full.lastIndexOf('/')), { recursive: true });
+      if (value instanceof Uint8Array) await writeFile(full, value);
+      else if (typeof value === 'string') await writeFile(full, value);
       else {
-        await Deno.writeTextFile(full, value.content);
-        await Deno.chmod(full, value.mode);
+        await writeFile(full, value.content);
+        await chmod(full, value.mode);
       }
     }
   }
@@ -195,13 +199,14 @@ export class World {
   /** Commit in the maintainer's clone on the current branch. */
   async commit(message: string, files: Files = {}): Promise<string> {
     await this.write(files);
-    const msgFile = await Deno.makeTempFile();
-    await Deno.writeTextFile(msgFile, message);
+    const msgDir = await mkdtemp(join(tmpdir(), 'pls-sim-msg-'));
+    const msgFile = join(msgDir, 'message');
+    await writeFile(msgFile, message);
     const date = this.model.tick();
     await this.sh(`git add -A && git commit -q --allow-empty -F ${msgFile}`, {
       env: { GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date },
     });
-    await Deno.remove(msgFile);
+    await rm(msgDir, { recursive: true });
     return await this.sh('git rev-parse HEAD');
   }
 
