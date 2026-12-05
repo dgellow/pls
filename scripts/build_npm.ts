@@ -44,10 +44,13 @@ const NODE_SHA256: Record<string, string> = {
 };
 
 /**
- * The Node version the darwin-x64 package needs: `--use-env-proxy`, with which
- * fetch follows HTTPS_PROXY as Deno does, exists from 22.21.0.
+ * The oldest Node pls supports, where it needs one: the npm wrapper that `npx
+ * pls` runs, and pls itself on darwin-x64, which has no single executable.
+ * `--use-env-proxy`, with which fetch follows HTTPS_PROXY as Deno does, exists
+ * from 22.21.0. CI runs the tests on it (ci.yml, test-binaries); older Node
+ * lines are past their end of life.
  */
-const BUNDLE_NODE = '22.21.0';
+const MIN_NODE = '22.21.0';
 
 /**
  * How pls runs on Node. Node's fetch ignores HTTPS_PROXY, HTTP_PROXY and
@@ -204,7 +207,7 @@ for (const platform of platforms) {
     name: pkg,
     version,
     description: platform.node === null
-      ? `pls for ${platform.key}, run on the system's Node (Node ${BUNDLE_NODE} or later)`
+      ? `pls for ${platform.key}, run on the system's Node (Node ${MIN_NODE} or later)`
       : `pls for ${platform.key}: a single executable, built with Node ${NODE_VERSION}`,
     license: 'Elastic-2.0',
     repository: {
@@ -213,7 +216,7 @@ for (const platform of platforms) {
     },
     os: [platform.os],
     cpu: [platform.cpu],
-    ...(platform.node === null ? { engines: { node: `>=${BUNDLE_NODE}` } } : {}),
+    ...(platform.node === null ? { engines: { node: `>=${MIN_NODE}` } } : {}),
   };
   await Deno.writeTextFile(`${pkgDir}/package.json`, JSON.stringify(pkgJson, null, 2) + '\n');
 
@@ -243,7 +246,7 @@ const fs = require("fs");
 const EXECUTABLES = ${JSON.stringify(executables)};
 // Platforms whose package holds the JavaScript bundle, run on this Node.
 const SCRIPTS = ${JSON.stringify(scripts)};
-const SCRIPT_NODE = ${JSON.stringify(BUNDLE_NODE)};
+const SCRIPT_NODE = ${JSON.stringify(MIN_NODE)};
 const SCRIPT_NODE_ARGS = ${JSON.stringify(NODE_ARGS)};
 
 const key = \`\${process.platform}-\${process.arch}\`;
@@ -336,7 +339,7 @@ const mainPkgJson = {
   },
   files: ['pls.js'],
   engines: {
-    node: '>=14.0.0',
+    node: `>=${MIN_NODE}`,
   },
   optionalDependencies: Object.fromEntries(
     allPlatforms.map((p) => [`@dgellow/pls-${p.key}`, version]),
