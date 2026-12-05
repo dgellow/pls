@@ -7,6 +7,9 @@
  * runs each tool in its own job and builds one report from their results.
  */
 
+import { readFile, writeFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import process from 'node:process';
 import { parseArgs } from '@std/cli/parse-args';
 import type { Result } from './run.ts';
 import { repoRoot } from './tools/install.ts';
@@ -105,14 +108,14 @@ export function merge(files: ResultsFile[]): ResultsFile {
   };
 }
 
-if (import.meta.main) {
-  const args = parseArgs(Deno.args, { string: ['in', 'out'], collect: ['in'] });
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const args = parseArgs(process.argv.slice(2), { string: ['in', 'out'], collect: ['in'] });
   const inputs = args.in.length > 0 ? args.in : [`${repoRoot}/sim/out/results.json`];
   const output = args.out ?? `${repoRoot}/sim/out/report.md`;
   const files: ResultsFile[] = [];
   for (const input of inputs) {
-    files.push(JSON.parse(await Deno.readTextFile(input)) as ResultsFile);
+    files.push(JSON.parse(await readFile(input, 'utf8')) as ResultsFile);
   }
-  await Deno.writeTextFile(output, render(merge(files)) + '\n');
+  await writeFile(output, render(merge(files)) + '\n');
   console.log(`Report written to ${output}`);
 }

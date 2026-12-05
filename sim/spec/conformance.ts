@@ -11,6 +11,7 @@
  * The description is downloaded once into sim/.cache/spec/.
  */
 
+import process from 'node:process';
 import { GitHubSim } from '../github/server.ts';
 import { cacheDir } from '../tools/install.ts';
 import { loadSpec, pathPattern, ROUTES } from './routes.ts';
@@ -401,7 +402,7 @@ try {
 
 // --- report ---
 
-const verbose = Deno.args.includes('--verbose');
+const verbose = process.argv.slice(2).includes('--verbose');
 const notExercised = ROUTES.map(([m, p]) => `${m.toUpperCase()} ${p}`).filter((r) =>
   !exercised.has(r)
 );
@@ -427,5 +428,5 @@ if (findings.length === 0) {
       console.log(`    ... ${f.problems.length - shown.length} more`);
     }
   }
-  Deno.exit(1);
+  process.exit(1);
 }

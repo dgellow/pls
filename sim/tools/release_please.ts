@@ -3,6 +3,7 @@
  * documentation tells users to run it), in manifest mode.
  */
 
+import { mkdir, readFile } from 'node:fs/promises';
 import type { RunContext, Workflow } from '../actions/runner.ts';
 import type { PullRequest } from '../github/model.ts';
 import type { World } from '../scenario/world.ts';
@@ -24,7 +25,7 @@ export const releasePlease: Tool = {
 
   async prepare(): Promise<void> {
     if (await exists(`${actionDir}/dist/index.js`)) return;
-    await Deno.mkdir(cacheDir, { recursive: true });
+    await mkdir(cacheDir, { recursive: true });
     await run(cacheDir, [
       'git',
       'clone',
@@ -39,7 +40,7 @@ export const releasePlease: Tool = {
   },
 
   async version(): Promise<string> {
-    const dist = await Deno.readTextFile(`${actionDir}/dist/index.js`);
+    const dist = await readFile(`${actionDir}/dist/index.js`, 'utf8');
     const bundled = /"name":\s*"release-please",\s*"version":\s*"([^"]+)"/.exec(dist)?.[1] ??
       /name:\s*"release-please",\s*version:\s*"([^"]+)"/.exec(dist)?.[1];
     return `action ${ACTION_TAG}${bundled ? `, release-please ${bundled}` : ''}`;

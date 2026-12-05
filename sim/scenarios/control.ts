@@ -1,5 +1,6 @@
 /** A maintainer steering the pending release. */
 
+import { readFile } from 'node:fs/promises';
 import {
   changelogSection,
   expectReleased,
@@ -58,7 +59,7 @@ export const control: Scenario[] = [
       await w.land(feature('add export command'));
       const branch = w.releasePR().head.ref;
       await w.sh(`git fetch -q origin ${branch} && git checkout -q -B edit FETCH_HEAD`);
-      const changelog = await Deno.readTextFile(`${w.dev}/CHANGELOG.md`);
+      const changelog = await readFile(`${w.dev}/CHANGELOG.md`, 'utf8');
       await w.commit('docs: reword changelog', {
         'CHANGELOG.md': changelog.replace(
           'add export command',

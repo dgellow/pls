@@ -10,6 +10,7 @@
  * (URL templates, counters, flags) so responses have the fields real ones have.
  */
 
+import { writeFile } from 'node:fs/promises';
 import { cacheDir, repoRoot } from '../tools/install.ts';
 import { loadSpec, pathPattern, ROUTES } from './routes.ts';
 
@@ -180,7 +181,7 @@ for (const [method, path] of ROUTES) {
 }
 
 const target = `${repoRoot}/sim/github/shapes.json`;
-await Deno.writeTextFile(target, JSON.stringify(out) + '\n');
+await writeFile(target, JSON.stringify(out) + '\n');
 console.log(
   `${target}: ${out.routes.length} operations, ${Object.keys(shapes).length} shapes, ` +
     `${(JSON.stringify(out).length / 1024).toFixed(0)} KB, from spec ${out.specVersion}`,

@@ -26,6 +26,7 @@
 
 import { parseArgs } from '@std/cli/parse-args';
 import { withoutAuthenticode } from './authenticode.ts';
+import { NODE_OPTIONS } from './node_options.ts';
 
 /**
  * The Node release the executables are made of. `--build-sea` and
@@ -52,12 +53,8 @@ const NODE_SHA256: Record<string, string> = {
  */
 const MIN_NODE = '22.21.0';
 
-/**
- * How pls runs on Node. Node's fetch ignores HTTPS_PROXY, HTTP_PROXY and
- * NO_PROXY unless asked; Deno, which the binaries were built with until 0.9,
- * follows them. Node 22 warns that the proxy agent is experimental.
- */
-const NODE_ARGS = ['--use-env-proxy', '--disable-warning=UNDICI-EHPA'];
+/** How pls runs on Node: see scripts/node_options.ts. */
+const NODE_ARGS = NODE_OPTIONS;
 
 interface Platform {
   /** `${process.platform}-${process.arch}` */

@@ -14,6 +14,7 @@ import { join } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { LocalGit } from '../../src/clients/git/local.ts';
+import { NODE_OPTIONS } from '../../scripts/node_options.ts';
 
 const MAIN = fileURLToPath(new URL('../../src/cli/main.ts', import.meta.url));
 /** Where scripts/install_npm_build installs the npm packages scripts/build_npm.ts built. */
@@ -25,8 +26,9 @@ const INSTALLED = fileURLToPath(
  * The pls that tests which start pls as a process run, as PLS_UNDER_TEST
  * chooses:
  *
- * - `source` (the default): src/cli/main.ts, run by the Deno that runs the
- *   tests, or under Node by the `deno` on PATH.
+ * - `source` (the default): src/cli/main.ts, run by the runtime that runs
+ *   the tests: Node, with the options pls always runs with on Node
+ *   (scripts/node_options.ts), or Deno with every permission.
  * - `npm`: the npm package as scripts/install_npm_build installed it, run by
  *   the Node that runs the tests, as `npx pls` runs it: the wrapper, which
  *   starts this platform's executable, or on macOS x64 runs the bundle.
@@ -39,7 +41,9 @@ export function plsCommand(): string[] {
   const underTest = process.env.PLS_UNDER_TEST ?? 'source';
   switch (underTest) {
     case 'source':
-      return [denoExecutable(), 'run', '-A', MAIN];
+      return process.versions.deno === undefined
+        ? [process.execPath, ...NODE_OPTIONS, MAIN]
+        : [process.execPath, 'run', '-A', MAIN];
     case 'npm': {
       if (process.versions.deno !== undefined) {
         throw new Error(

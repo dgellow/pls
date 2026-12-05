@@ -7,6 +7,7 @@
  * Intent is expressed with changeset files, not commit messages.
  */
 
+import { mkdir, writeFile } from 'node:fs/promises';
 import type { RunContext, Workflow } from '../actions/runner.ts';
 import type { PullRequest } from '../github/model.ts';
 import { Expectation, type World } from '../scenario/world.ts';
@@ -28,7 +29,7 @@ export const changesets: Tool = {
   capabilities: ['release-pr', 'prerelease', 'github-release', 'changelog-file'],
 
   async prepare(): Promise<void> {
-    await Deno.mkdir(cacheDir, { recursive: true });
+    await mkdir(cacheDir, { recursive: true });
     if (!(await exists(`${actionDir}/dist/index.js`))) {
       await run(cacheDir, [
         'git',
@@ -43,8 +44,8 @@ export const changesets: Tool = {
       ]);
     }
     if (!(await exists(`${cliDir}/node_modules/@changesets/cli/bin.js`))) {
-      await Deno.mkdir(cliDir, { recursive: true });
-      await Deno.writeTextFile(
+      await mkdir(cliDir, { recursive: true });
+      await writeFile(
         `${cliDir}/package.json`,
         '{"name":"sim-changesets","private":true}\n',
       );

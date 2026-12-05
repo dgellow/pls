@@ -21,7 +21,11 @@ export interface ProcessOptions {
   /** Added to this process's environment, or the whole environment with `clearEnv`. */
   env?: Record<string, string>;
   clearEnv?: boolean;
-  /** Written to the program's standard input, which is closed after it. No input when absent. */
+  /**
+   * Written to the program's standard input, which is closed after it. No
+   * input when absent or empty: a program that has nothing to read may exit
+   * before the pipe is closed, which is not a failure to deliver it.
+   */
   stdin?: Uint8Array;
   /**
    * A hard time limit. When it is reached the program is killed, and so is
@@ -43,12 +47,13 @@ export function runProcess(
   args: string[],
   opts: ProcessOptions = {},
 ): Promise<ProcessOutput> {
+  const input = opts.stdin !== undefined && opts.stdin.length > 0 ? opts.stdin : undefined;
   return new Promise((resolve, reject) => {
     const limited = opts.timeoutMs !== undefined;
     const child = spawn(program, args, {
       cwd: opts.cwd,
       env: opts.clearEnv ? opts.env ?? {} : { ...process.env, ...opts.env },
-      stdio: [opts.stdin === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
+      stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
       // On POSIX, a process group of its own, which is killed as a whole at the limit.
       detached: limited && process.platform !== 'win32',
     });
@@ -82,9 +87,9 @@ export function runProcess(
         timedOut,
       });
     });
-    if (opts.stdin !== undefined && child.stdin) {
+    if (input !== undefined && child.stdin) {
       child.stdin.on('error', reject);
-      child.stdin.end(opts.stdin);
+      child.stdin.end(input);
     }
   });
 }

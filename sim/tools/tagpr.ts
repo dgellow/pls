@@ -18,6 +18,8 @@
  * falls back to when it cannot verify the build provenance.
  */
 
+import { mkdir, readFile, rename, rm } from 'node:fs/promises';
+import process from 'node:process';
 import type { RunContext, Workflow } from '../actions/runner.ts';
 import type { PullRequest } from '../github/model.ts';
 import type { World } from '../scenario/world.ts';
@@ -37,19 +39,19 @@ const VERSION = 'v1.22.0';
  * (https://github.com/Songmu/tagpr/releases/download/v1.22.0/SHA256SUMS).
  */
 const ARCHIVES: Record<string, { file: string; sha256: string }> = {
-  'linux-x86_64': {
+  'linux-x64': {
     file: `tagpr_${VERSION}_linux_amd64.tar.gz`,
     sha256: '65b8f5177055bcee533455153dd8b5521bf233c732f2b2a7176ab7344b31cf21',
   },
-  'linux-aarch64': {
+  'linux-arm64': {
     file: `tagpr_${VERSION}_linux_arm64.tar.gz`,
     sha256: '3997c5d5d5bff4b9ed2ce82240cef70dc935acf5d44e6a4871f16813fca74fe4',
   },
-  'darwin-x86_64': {
+  'darwin-x64': {
     file: `tagpr_${VERSION}_darwin_amd64.zip`,
     sha256: '47273d57b7a74209b9e56de567b5e1e794be585f70d49c2c6e4b8f9c417a0705',
   },
-  'darwin-aarch64': {
+  'darwin-arm64': {
     file: `tagpr_${VERSION}_darwin_arm64.zip`,
     sha256: '0106d0c9afd73b43e8d9542edfbdb7868bcd383d5a2959190d4c1187f100d2e6',
   },
@@ -66,7 +68,7 @@ export const tagpr: Tool = {
 
   async prepare(): Promise<void> {
     if (await exists(`${dir}/tagpr`)) return;
-    const platform = `${Deno.build.os}-${Deno.build.arch}`;
+    const platform = `${process.platform}-${process.arch}`;
     const archive = ARCHIVES[platform];
     if (!archive) {
       throw new Error(
@@ -74,8 +76,8 @@ export const tagpr: Tool = {
           `Add its SHA-256 from the release's SHA256SUMS to ARCHIVES in sim/tools/tagpr.ts.`,
       );
     }
-    const staging = `${dir}.${Deno.pid}`;
-    await Deno.mkdir(staging, { recursive: true });
+    const staging = `${dir}.${process.pid}`;
+    await mkdir(staging, { recursive: true });
     const path = `${staging}/${archive.file}`;
     await download(
       `https://github.com/Songmu/tagpr/releases/download/${VERSION}/${archive.file}`,
@@ -83,7 +85,7 @@ export const tagpr: Tool = {
     );
     const digest = await sha256(path);
     if (digest !== archive.sha256) {
-      await Deno.remove(staging, { recursive: true });
+      await rm(staging, { recursive: true, force: true });
       throw new Error(
         `tagpr adapter: ${archive.file} has SHA-256 ${digest}, expected ${archive.sha256}. ` +
           'The download is not the published release archive; nothing was installed.',
@@ -94,9 +96,9 @@ export const tagpr: Tool = {
     const binary = (await exists(`${staging}/tagpr`))
       ? `${staging}/tagpr`
       : `${staging}/${archive.file.replace(/\.(tar\.gz|zip)$/, '')}/tagpr`;
-    await Deno.mkdir(dir, { recursive: true });
-    await Deno.rename(binary, `${dir}/tagpr`);
-    await Deno.remove(staging, { recursive: true });
+    await mkdir(dir, { recursive: true });
+    await rename(binary, `${dir}/tagpr`);
+    await rm(staging, { recursive: true, force: true });
   },
 
   async version(): Promise<string> {
@@ -104,7 +106,7 @@ export const tagpr: Tool = {
   },
 
   env(): Promise<Record<string, string>> {
-    return Promise.resolve({ PATH: `${dir}:${Deno.env.get('PATH') ?? ''}` });
+    return Promise.resolve({ PATH: `${dir}:${process.env.PATH ?? ''}` });
   },
 
   async adopt(w: World, version: string): Promise<void> {
@@ -173,7 +175,7 @@ export const tagpr: Tool = {
   async selectVersion(w: World, version: string): Promise<void> {
     const branch = w.releasePR().head.ref;
     await w.sh(`git fetch -q origin ${branch} && git checkout -q -B select FETCH_HEAD`);
-    const pkg = await Deno.readTextFile(`${w.dev}/package.json`);
+    const pkg = await readFile(`${w.dev}/package.json`, 'utf8');
     await w.commit(`Release ${version}`, {
       'package.json': pkg.replace(/("version":\s*")[^"]*(")/, `$1${version}$2`),
     });
