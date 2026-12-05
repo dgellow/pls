@@ -286,7 +286,8 @@ deno run -A jsr:@dgellow/pls
 ```
 
 The npm package installs pls as a single executable for Linux (x64, arm64), macOS on Apple Silicon
-and Windows (x64): a Node.js 26 single executable application, which needs no Node to run.
+and Windows (x64): a Node.js 26 single executable application. npm and the small wrapper that starts
+it need Node 22.21 or later, as `engines` in the package says.
 
 - **Linux:** the executable needs `libatomic.so.1`. GitHub's Ubuntu runners have it; slim container
   images may not (`apt-get install libatomic1`, `apk add libatomic`, `dnf install libatomic`).

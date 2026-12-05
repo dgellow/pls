@@ -16,7 +16,7 @@ set -e
 
 cd "$(dirname "$0")/.."
 
-# The oldest Node pls runs on: the darwin-x64 package runs on the system's Node 22.21 or later.
+# The oldest Node pls supports (MIN_NODE in scripts/build_npm.ts): 22.21.
 if ! command -v node >/dev/null 2>&1; then
   echo "Node not found. The tests run on Node 22.21 or later: install it and put it on PATH." >&2
   exit 1
