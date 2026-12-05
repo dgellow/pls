@@ -149,27 +149,32 @@ test('runtime: runCommandWithNode behaves like runCommand', async (t) => {
 
 test('runtime: runShell runs a command line with added variables', async (t) => {
   const dir = await makeTempDir('pls-runtime-shell-');
-  const commandLine = 'printf %s "$PLS_TAG" > tag.txt && exit 3';
+  // In the platform's shell, with double quotes, which cmd.exe reads its own way.
+  const windows = process.platform === 'win32';
+  const commandLine = windows
+    ? 'echo "%PLS_TAG%"> tag.txt && exit /b 3'
+    : 'printf \'"%s"\' "$PLS_TAG" > tag.txt && exit 3';
 
   for (
     const [name, run] of [
       ['runShell', () => runtime.runShell(commandLine, { PLS_TAG: 'v1.2.3' }, { cwd: dir })],
       [
         'runShellWithNode',
-        () =>
-          runtime.runShellWithNode('sh', ['-c', commandLine], { PLS_TAG: 'v1.2.4' }, { cwd: dir }),
+        () => runtime.runShellWithNode(commandLine, { PLS_TAG: 'v1.2.4' }, { cwd: dir }),
       ],
     ] as const
   ) {
     await t.test(`${name}: exit code, variables, working directory`, async () => {
       assert.equal(await run(), 3);
-      const tag = await runtime.readTextFile(join(dir, 'tag.txt'));
-      assert.equal(tag, name === 'runShell' ? 'v1.2.3' : 'v1.2.4');
+      // echo ends the line with CRLF; printf writes none.
+      const tag = (await runtime.readTextFile(join(dir, 'tag.txt'))).trimEnd();
+      assert.equal(tag, name === 'runShell' ? '"v1.2.3"' : '"v1.2.4"');
     });
   }
 
   await t.test('keeps the rest of the environment', async () => {
-    assert.equal(await runtime.runShell('test -n "$PATH"', {}), 0);
+    const pathIsSet = windows ? 'if defined PATH (exit /b 0) else (exit /b 1)' : 'test -n "$PATH"';
+    assert.equal(await runtime.runShell(pathIsSet, {}), 0);
   });
 
   await removeDir(dir);

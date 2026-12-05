@@ -203,8 +203,8 @@ export class World {
     const msgFile = join(msgDir, 'message');
     await writeFile(msgFile, message);
     const date = this.model.tick();
-    await this.sh(`git add -A && git commit -q --allow-empty -F ${msgFile}`, {
-      env: { GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date },
+    await this.sh('git add -A && git commit -q --allow-empty -F "$MESSAGE_FILE"', {
+      env: { GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date, MESSAGE_FILE: msgFile },
     });
     await rm(msgDir, { recursive: true });
     return await this.sh('git rev-parse HEAD');
