@@ -91,14 +91,23 @@ export function runProcess(
 
 /**
  * Kill a process started with `detached` and every process it started: its
- * process group on POSIX, its process tree on Windows, where taskkill walks
- * the tree.
+ * process group on POSIX. On Windows, its process tree, found by parent
+ * process id: a process keeps the id of its parent after the parent exits,
+ * where taskkill /T no longer finds it.
  */
 function killTree(pid: number | undefined): void {
   if (pid === undefined) return;
   if (process.platform === 'win32') {
-    spawn('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' })
-      .on('error', (error) => console.error(`sim: taskkill of process ${pid} failed`, error));
+    const script = `$ids = @(${pid})
+$all = Get-CimInstance Win32_Process
+do {
+  $found = @($all | Where-Object { $ids -contains $_.ParentProcessId -and $ids -notcontains $_.ProcessId } | ForEach-Object { $_.ProcessId })
+  $ids += $found
+} while ($found.Count -gt 0)
+Stop-Process -Id $ids -Force -ErrorAction SilentlyContinue`;
+    spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
+      stdio: 'ignore',
+    }).on('error', (error) => console.error(`sim: stopping process ${pid} failed`, error));
     return;
   }
   try {
