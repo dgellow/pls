@@ -12,6 +12,8 @@ export interface ProcessOutput {
   code: number;
   stdout: Uint8Array<ArrayBuffer>;
   stderr: Uint8Array<ArrayBuffer>;
+  /** The program was still running at `timeoutMs`, and was killed with what it started. */
+  timedOut: boolean;
 }
 
 export interface ProcessOptions {
@@ -21,6 +23,14 @@ export interface ProcessOptions {
   clearEnv?: boolean;
   /** Written to the program's standard input, which is closed after it. No input when absent. */
   stdin?: Uint8Array;
+  /**
+   * A hard time limit. When it is reached the program is killed, and so is
+   * every process it started that is still running: a hung tool is a
+   * grandchild, and while it lives it holds the output pipes open, so the
+   * caller would wait for it forever. Processes that outlive the program are
+   * killed at the limit too.
+   */
+  timeoutMs?: number;
 }
 
 /**
@@ -34,21 +44,42 @@ export function runProcess(
   opts: ProcessOptions = {},
 ): Promise<ProcessOutput> {
   return new Promise((resolve, reject) => {
+    const limited = opts.timeoutMs !== undefined;
     const child = spawn(program, args, {
       cwd: opts.cwd,
       env: opts.clearEnv ? opts.env ?? {} : { ...process.env, ...opts.env },
       stdio: [opts.stdin === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
+      // On POSIX, a process group of its own, which is killed as a whole at the limit.
+      detached: limited && process.platform !== 'win32',
     });
     const stdout: Uint8Array[] = [];
     const stderr: Uint8Array[] = [];
+    let exited = false;
+    let timedOut = false;
+    const timer = limited
+      ? setTimeout(() => {
+        // A program that exited is not timed out, only what it left behind.
+        timedOut = !exited;
+        killTree(child.pid);
+      }, opts.timeoutMs)
+      : undefined;
     child.stdout?.on('data', (chunk: Uint8Array) => stdout.push(chunk));
     child.stderr?.on('data', (chunk: Uint8Array) => stderr.push(chunk));
-    child.on('error', reject);
+    child.on('error', (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
+    child.on('exit', () => {
+      exited = true;
+    });
+    // 'close' comes once nothing holds the output pipes: the program and what it started.
     child.on('close', (code, signal) => {
+      clearTimeout(timer);
       resolve({
         code: code ?? 128 + (signal ? constants.signals[signal] : 0),
         stdout: concat(stdout),
         stderr: concat(stderr),
+        timedOut,
       });
     });
     if (opts.stdin !== undefined && child.stdin) {
@@ -56,6 +87,27 @@ export function runProcess(
       child.stdin.end(opts.stdin);
     }
   });
+}
+
+/**
+ * Kill a process started with `detached` and every process it started: its
+ * process group on POSIX, its process tree on Windows, where taskkill walks
+ * the tree.
+ */
+function killTree(pid: number | undefined): void {
+  if (pid === undefined) return;
+  if (process.platform === 'win32') {
+    spawn('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' })
+      .on('error', (error) => console.error(`sim: taskkill of process ${pid} failed`, error));
+    return;
+  }
+  try {
+    process.kill(-pid, 'SIGKILL');
+  } catch (error) {
+    // The group is gone already: everything in it ended on its own.
+    const gone = error instanceof Error && 'code' in error && error.code === 'ESRCH';
+    if (!gone) throw error;
+  }
 }
 
 function concat(chunks: Uint8Array[]): Uint8Array<ArrayBuffer> {
