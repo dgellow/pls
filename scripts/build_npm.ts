@@ -1,4 +1,3 @@
-#!/usr/bin/env -S deno run -A
 /**
  * Builds the npm packages of pls, laid out as esbuild does:
  *
@@ -15,16 +14,21 @@
  * (arm64 only; x64 is not currently supported", Node's documentation), so
  * darwin-x64 gets the bundle.
  *
- * Usage:
- *   deno run -A scripts/build_npm.ts                         # All platforms
- *   deno run -A scripts/build_npm.ts --platform linux-x64    # Only linux-x64
+ * Usage (Node 22.21 or later, after `npm ci`):
+ *   node scripts/build_npm.ts                         # All platforms
+ *   node scripts/build_npm.ts --platform linux-x64    # Only linux-x64
  *
  * The Node binaries are downloaded to .cache/node/ and checked against the
  * SHA-256 sums below. Building runs on linux-x64, linux-arm64, darwin-arm64 or
  * win32-x64, with the Node binary of that machine.
  */
 
-import { parseArgs } from '@std/cli/parse-args';
+import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { copyFile, mkdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import process from 'node:process';
+import { parseArgs } from 'node:util';
+import { build } from 'esbuild';
 import { withoutAuthenticode } from './authenticode.ts';
 import { NODE_OPTIONS } from './node_options.ts';
 
@@ -114,27 +118,25 @@ const allPlatforms: Platform[] = [
   },
 ];
 
-const args = parseArgs(Deno.args, { string: ['platform'] });
+const args = parseArgs({ options: { platform: { type: 'string' } }, allowPositionals: true });
 
-const denoJson = JSON.parse(await Deno.readTextFile('./deno.json'));
-const version = (args._[0] as string) || denoJson.version;
+const packageJson = JSON.parse(await readFile('./package.json', 'utf8'));
+const version: string = args.positionals[0] || packageJson.version;
 if (!version) {
-  fail('No version. Pass it as an argument, or set "version" in deno.json.');
+  fail('No version. Pass it as an argument, or set "version" in package.json.');
 }
 
-const platforms = args.platform
-  ? allPlatforms.filter((p) => p.key === args.platform)
+const platforms = args.values.platform
+  ? allPlatforms.filter((p) => p.key === args.values.platform)
   : allPlatforms;
 if (platforms.length === 0) {
   fail(
-    `Unknown platform "${args.platform}". ` +
+    `Unknown platform "${args.values.platform}". ` +
       `Valid platforms: ${allPlatforms.map((p) => p.key).join(', ')}`,
   );
 }
 
-const hostKey = `${Deno.build.os === 'windows' ? 'win32' : Deno.build.os}-${
-  Deno.build.arch === 'aarch64' ? 'arm64' : 'x64'
-}`;
+const hostKey = `${process.platform}-${process.arch}`;
 const host = allPlatforms.find((p) => p.key === hostKey && p.node !== null);
 if (!host?.node) {
   fail(
@@ -144,20 +146,24 @@ if (!host?.node) {
 }
 
 console.log(`Building @dgellow/pls ${version} (Node ${NODE_VERSION})...`);
-await Deno.remove('./npm', { recursive: true }).catch((error) => {
-  if (!(error instanceof Deno.errors.NotFound)) throw error;
-});
-await Deno.mkdir('./npm/.build', { recursive: true });
+await rm('./npm', { recursive: true, force: true });
+await mkdir('./npm/.build', { recursive: true });
 
 // One bundle for every package: ESM, with the node: built-ins left as imports.
-const bundle = await Deno.realPath('./npm/.build').then((dir) => `${dir}/pls.mjs`);
-await run('deno', ['bundle', '--platform=deno', '--output', bundle, './src/cli/main.ts']);
-// main.ts starts with a `deno run` hashbang, which is wrong for Node.
-const bundled = await Deno.readTextFile(bundle);
-await Deno.writeTextFile(
-  bundle,
-  bundled.startsWith('#!') ? bundled.slice(bundled.indexOf('\n') + 1) : bundled,
-);
+// The executables and the darwin-x64 package start it directly, so main.ts's
+// hashbang is left out.
+const bundle = `${await realpath('./npm/.build')}/pls.mjs`;
+const bundled = await build({
+  entryPoints: ['./src/cli/main.ts'],
+  bundle: true,
+  platform: 'node',
+  format: 'esm',
+  target: `node${MIN_NODE}`,
+  write: false,
+  logLevel: 'warning',
+});
+const code = bundled.outputFiles[0].text;
+await writeFile(bundle, code.startsWith('#!') ? code.slice(code.indexOf('\n') + 1) : code);
 
 const hostNode = await nodeBinary(host.node);
 
@@ -165,27 +171,27 @@ for (const platform of platforms) {
   const pkg = `@dgellow/pls-${platform.key}`;
   const pkgDir = `./npm/pls-${platform.key}`;
   const output = `${pkgDir}/bin/${platform.binName}`;
-  await Deno.mkdir(`${pkgDir}/bin`, { recursive: true });
+  await mkdir(`${pkgDir}/bin`, { recursive: true });
 
   if (platform.node === null) {
     console.log(`[build] ${platform.key}: the bundle, for the system's Node`);
-    await Deno.copyFile(bundle, output);
+    await copyFile(bundle, output);
   } else {
     console.log(`[build] ${platform.key}: single executable`);
     let executable = await nodeBinary(platform.node);
     if (platform.os === 'win32') {
       const unsigned = `./npm/.build/node-${platform.key}.exe`;
-      await Deno.writeFile(
+      await writeFile(
         unsigned,
-        withoutAuthenticode(await Deno.readFile(executable), executable),
+        withoutAuthenticode(new Uint8Array(await readFile(executable)), executable),
       );
       executable = unsigned;
     }
     const config = {
       main: bundle,
       mainFormat: 'module',
-      executable: await Deno.realPath(executable),
-      output: `${await Deno.realPath(`${pkgDir}/bin`)}/${platform.binName}`,
+      executable: await realpath(executable),
+      output: `${await realpath(`${pkgDir}/bin`)}/${platform.binName}`,
       disableExperimentalSEAWarning: true,
       // The same executable for every target. A code cache or a snapshot
       // has to be made on the target's platform.
@@ -196,7 +202,7 @@ for (const platform of platforms) {
       execArgvExtension: 'none',
     };
     const configPath = `./npm/.build/sea-${platform.key}.json`;
-    await Deno.writeTextFile(configPath, JSON.stringify(config, null, 2) + '\n');
+    await writeFile(configPath, JSON.stringify(config, null, 2) + '\n');
     await run(hostNode, ['--build-sea', configPath], { NODE_OPTIONS: '' });
   }
 
@@ -215,17 +221,17 @@ for (const platform of platforms) {
     cpu: [platform.cpu],
     ...(platform.node === null ? { engines: { node: `>=${MIN_NODE}` } } : {}),
   };
-  await Deno.writeTextFile(`${pkgDir}/package.json`, JSON.stringify(pkgJson, null, 2) + '\n');
+  await writeFile(`${pkgDir}/package.json`, JSON.stringify(pkgJson, null, 2) + '\n');
 
-  const { size } = await Deno.stat(output);
+  const { size } = await stat(output);
   console.log(`  ${pkg}: ${(size / 1e6).toFixed(1)} MB`);
 }
 
-await Deno.remove('./npm/.build', { recursive: true });
+await rm('./npm/.build', { recursive: true });
 
 console.log('\n[build] Creating main @dgellow/pls package...');
 const mainPkgDir = './npm/pls';
-await Deno.mkdir(mainPkgDir, { recursive: true });
+await mkdir(mainPkgDir, { recursive: true });
 
 const executables = Object.fromEntries(
   allPlatforms.filter((p) => p.node !== null).map((p) => [p.key, p.binName]),
@@ -315,7 +321,7 @@ try {
 }
 `;
 
-await Deno.writeTextFile(`${mainPkgDir}/pls.js`, wrapperCode);
+await writeFile(`${mainPkgDir}/pls.js`, wrapperCode);
 
 const mainPkgJson = {
   name: '@dgellow/pls',
@@ -343,9 +349,9 @@ const mainPkgJson = {
   ),
 };
 
-await Deno.writeTextFile(`${mainPkgDir}/package.json`, JSON.stringify(mainPkgJson, null, 2) + '\n');
-await Deno.copyFile('LICENSE', `${mainPkgDir}/LICENSE`);
-await Deno.copyFile('README.md', `${mainPkgDir}/README.md`);
+await writeFile(`${mainPkgDir}/package.json`, JSON.stringify(mainPkgJson, null, 2) + '\n');
+await copyFile('LICENSE', `${mainPkgDir}/LICENSE`);
+await copyFile('README.md', `${mainPkgDir}/README.md`);
 
 console.log(`
 Build complete! Output in ./npm
@@ -376,10 +382,7 @@ async function nodeBinary(node: { download: string; binary: string }): Promise<s
     fail(`Downloading ${url} failed: HTTP ${response.status}. Check the connection and retry.`);
   }
   const data = new Uint8Array(await response.arrayBuffer());
-  const actual = Array.from(
-    new Uint8Array(await crypto.subtle.digest('SHA-256', data)),
-    (b) => b.toString(16).padStart(2, '0'),
-  ).join('');
+  const actual = createHash('sha256').update(data).digest('hex');
   if (actual !== expected) {
     fail(
       `${url} has SHA-256 ${actual}, expected ${expected} (NODE_SHA256 in scripts/build_npm.ts). ` +
@@ -388,43 +391,41 @@ async function nodeBinary(node: { download: string; binary: string }): Promise<s
   }
 
   const download = `${dir}/${node.download}`;
-  await Deno.mkdir(download.slice(0, download.lastIndexOf('/')), { recursive: true });
-  await Deno.writeFile(download, data);
+  await mkdir(download.slice(0, download.lastIndexOf('/')), { recursive: true });
+  await writeFile(download, data);
   if (node.download.endsWith('.tar.xz')) {
     await run('tar', ['-xJf', download, '-C', dir, node.binary]);
-    await Deno.remove(download);
+    await rm(download);
   }
   return binary;
 }
 
 async function exists(path: string): Promise<boolean> {
   try {
-    await Deno.stat(path);
+    await stat(path);
     return true;
   } catch (error) {
-    if (error instanceof Deno.errors.NotFound) return false;
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return false;
     throw error;
   }
 }
 
 /** Runs a program with its output shown; stops the build when it fails. */
-async function run(
-  program: string,
-  programArgs: string[],
-  env?: Record<string, string>,
-): Promise<void> {
-  const result = await new Deno.Command(program, {
-    args: programArgs,
-    env,
-    stdout: 'inherit',
-    stderr: 'inherit',
-  }).output();
-  if (!result.success) {
-    fail(`${program} ${programArgs.join(' ')} failed (exit code ${result.code}).`);
-  }
+function run(program: string, programArgs: string[], env?: Record<string, string>): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(program, programArgs, {
+      env: env === undefined ? process.env : { ...process.env, ...env },
+      stdio: 'inherit',
+    });
+    child.on('error', reject);
+    child.on('close', (code) => {
+      if (code === 0) resolve();
+      else fail(`${program} ${programArgs.join(' ')} failed (exit code ${code}).`);
+    });
+  });
 }
 
 function fail(message: string): never {
   console.error(`Error: ${message}`);
-  Deno.exit(1);
+  process.exit(1);
 }

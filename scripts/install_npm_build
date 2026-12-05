@@ -7,7 +7,7 @@ set -e
 # run that installation with PLS_UNDER_TEST=npm or PLS_UNDER_TEST=executable
 # (scripts/test_node).
 #
-#   deno run -A scripts/build_npm.ts && scripts/install_npm_build
+#   node scripts/build_npm.ts && scripts/install_npm_build
 
 cd "$(dirname "$0")/.."
 
@@ -18,7 +18,7 @@ fi
 platform="pls-$(node -p 'process.platform + "-" + process.arch')"
 for package in pls "$platform"; do
   if [ ! -f "npm/$package/package.json" ]; then
-    echo "npm/$package is not built. Build the npm packages first: deno run -A scripts/build_npm.ts" >&2
+    echo "npm/$package is not built. Build the npm packages first: node scripts/build_npm.ts" >&2
     exit 1
   fi
 done

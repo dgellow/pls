@@ -83,7 +83,7 @@ function installed(path: string): string {
   if (!existsSync(file)) {
     throw new Error(
       `${file} does not exist. Build and install the npm packages first: ` +
-        'deno run -A scripts/build_npm.ts && scripts/install_npm_build',
+        'node scripts/build_npm.ts && scripts/install_npm_build',
     );
   }
   return file;
