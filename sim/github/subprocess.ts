@@ -91,23 +91,30 @@ export function runProcess(
 
 /**
  * Kill a process started with `detached` and every process it started: its
- * process group on POSIX. On Windows, its process tree, found by parent
- * process id: a process keeps the id of its parent after the parent exits,
- * where taskkill /T no longer finds it.
+ * process group on POSIX. On Windows, its process tree: taskkill /T walks it
+ * from a live process at once; processes whose parent already exited are no
+ * longer in that tree, and are found by the parent process id they keep, with
+ * a slower PowerShell query.
  */
 function killTree(pid: number | undefined): void {
   if (pid === undefined) return;
   if (process.platform === 'win32') {
-    const script = `$ids = @(${pid})
+    const report = (what: string) => (error: Error) =>
+      console.error(`sim: ${what} of process ${pid} failed`, error);
+    spawn('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' })
+      .on('error', report('taskkill'))
+      .on('close', () => {
+        const orphans = `$ids = @(${pid})
 $all = Get-CimInstance Win32_Process
 do {
   $found = @($all | Where-Object { $ids -contains $_.ParentProcessId -and $ids -notcontains $_.ProcessId } | ForEach-Object { $_.ProcessId })
   $ids += $found
 } while ($found.Count -gt 0)
 Stop-Process -Id $ids -Force -ErrorAction SilentlyContinue`;
-    spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
-      stdio: 'ignore',
-    }).on('error', (error) => console.error(`sim: stopping process ${pid} failed`, error));
+        spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', orphans], {
+          stdio: 'ignore',
+        }).on('error', report('Stop-Process'));
+      });
     return;
   }
   try {
