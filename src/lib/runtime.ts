@@ -162,13 +162,12 @@ export function runShell(
   env: Record<string, string>,
   options: CommandOptions = {},
 ): Promise<number> {
-  const [shell, ...shellArgs] = process.platform === 'win32'
-    ? ['cmd.exe', '/d', '/s', '/c', commandLine]
-    : ['sh', '-c', commandLine];
   const deno = (globalThis as { Deno?: typeof Deno }).Deno;
   if (deno) {
+    const { shell, args, verbatim } = platformShell(commandLine);
     return new deno.Command(shell, {
-      args: shellArgs,
+      args,
+      windowsRawArguments: verbatim,
       cwd: options.cwd,
       env,
       stdin: 'null',
@@ -176,25 +175,40 @@ export function runShell(
       stderr: 'inherit',
     }).output().then(({ code }) => code);
   }
-  return runShellWithNode(shell, shellArgs, env, options);
+  return runShellWithNode(commandLine, env, options);
 }
 
 /** runShell for runtimes other than Deno. Exported so the tests can run it on Deno as well. */
 export function runShellWithNode(
-  shell: string,
-  shellArgs: string[],
+  commandLine: string,
   env: Record<string, string>,
   options: CommandOptions = {},
 ): Promise<number> {
+  const { shell, args, verbatim } = platformShell(commandLine);
   return new Promise((resolve, reject) => {
-    const child = spawn(shell, shellArgs, {
+    const child = spawn(shell, args, {
       cwd: options.cwd,
       env: { ...process.env, ...env },
       stdio: ['ignore', 'inherit', 'inherit'],
+      windowsVerbatimArguments: verbatim,
     });
     child.on('error', reject);
     child.on('close', (code: number | null) => resolve(code ?? 1));
   });
+}
+
+/**
+ * The shell that runs a command line, and its arguments. cmd.exe does not
+ * read its command line the way other Windows programs do: the usual quoting
+ * of an argument (inner `"` escaped as `\"`) would reach it as is, and change
+ * the command. So it gets the command line verbatim, in the quotes that
+ * `/s /c` strips, as Node does for `shell: true`.
+ */
+function platformShell(commandLine: string): { shell: string; args: string[]; verbatim: boolean } {
+  if (process.platform === 'win32') {
+    return { shell: 'cmd.exe', args: ['/d', '/s', '/c', `"${commandLine}"`], verbatim: true };
+  }
+  return { shell: 'sh', args: ['-c', commandLine], verbatim: false };
 }
 
 function decode(chunks: Uint8Array[]): string {

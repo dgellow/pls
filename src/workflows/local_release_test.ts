@@ -4,12 +4,13 @@
  * These tests create real git repositories and test end-to-end release flows.
  */
 
-import { assertEquals, assertRejects, assertStringIncludes } from '@std/assert';
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
 import { parse as parseJsonc } from '@std/jsonc';
 import { PlsError } from '../lib/error.ts';
 import type { LocalGit } from '../clients/git/local.ts';
 import { localReleaseWorkflow, transitionWorkflow } from './local-release.ts';
-import { createTestRepo, run } from '../../tests/e2e/test_helpers.ts';
+import { createTestRepo, makeTempDir, removeDir, run } from '../../tests/e2e/test_helpers.ts';
 
 /**
  * Set up a repo with initial version and tag.
@@ -33,8 +34,8 @@ async function setupVersionedRepo(
 
 // --- Local Release Workflow ---
 
-Deno.test('localReleaseWorkflow', async (t) => {
-  await t.step('returns no changes when no commits since tag', async () => {
+test('localReleaseWorkflow', async (t) => {
+  await t.test('returns no changes when no commits since tag', async () => {
     const { git, cleanup } = await createTestRepo();
 
     try {
@@ -45,15 +46,15 @@ Deno.test('localReleaseWorkflow', async (t) => {
         push: false,
       });
 
-      assertEquals(result.released, false);
-      assertEquals(result.version, null);
-      assertEquals(result.bump, null);
+      assert.equal(result.released, false);
+      assert.equal(result.version, null);
+      assert.equal(result.bump, null);
     } finally {
       await cleanup();
     }
   });
 
-  await t.step('calculates patch bump for fix commits', async () => {
+  await t.test('calculates patch bump for fix commits', async () => {
     const { git, cleanup } = await createTestRepo();
 
     try {
@@ -68,19 +69,19 @@ Deno.test('localReleaseWorkflow', async (t) => {
         push: false,
       });
 
-      assertEquals(result.released, false); // dry run
-      assertEquals(result.dryRun, true);
-      assertEquals(result.version, '1.0.1');
-      assertEquals(result.tag, 'v1.0.1');
-      assertEquals(result.bump?.type, 'patch');
-      assertEquals(result.bump?.from, '1.0.0');
-      assertEquals(result.bump?.to, '1.0.1');
+      assert.equal(result.released, false); // dry run
+      assert.equal(result.dryRun, true);
+      assert.equal(result.version, '1.0.1');
+      assert.equal(result.tag, 'v1.0.1');
+      assert.equal(result.bump?.type, 'patch');
+      assert.equal(result.bump?.from, '1.0.0');
+      assert.equal(result.bump?.to, '1.0.1');
     } finally {
       await cleanup();
     }
   });
 
-  await t.step('calculates minor bump for feat commits', async () => {
+  await t.test('calculates minor bump for feat commits', async () => {
     const { git, cleanup } = await createTestRepo();
 
     try {
@@ -98,14 +99,14 @@ Deno.test('localReleaseWorkflow', async (t) => {
         push: false,
       });
 
-      assertEquals(result.version, '1.1.0');
-      assertEquals(result.bump?.type, 'minor');
+      assert.equal(result.version, '1.1.0');
+      assert.equal(result.bump?.type, 'minor');
     } finally {
       await cleanup();
     }
   });
 
-  await t.step('calculates major bump for breaking changes', async () => {
+  await t.test('calculates major bump for breaking changes', async () => {
     const { git, cleanup } = await createTestRepo();
 
     try {
@@ -120,14 +121,14 @@ Deno.test('localReleaseWorkflow', async (t) => {
         push: false,
       });
 
-      assertEquals(result.version, '2.0.0');
-      assertEquals(result.bump?.type, 'major');
+      assert.equal(result.version, '2.0.0');
+      assert.equal(result.bump?.type, 'major');
     } finally {
       await cleanup();
     }
   });
 
-  await t.step('creates release files when execute', async () => {
+  await t.test('creates release files when execute', async () => {
     const { git, cleanup } = await createTestRepo();
 
     try {
@@ -142,28 +143,28 @@ Deno.test('localReleaseWorkflow', async (t) => {
         push: false,
       });
 
-      assertEquals(result.released, true);
-      assertEquals(result.version, '1.1.0');
-      assertEquals(result.tag, 'v1.1.0');
+      assert.equal(result.released, true);
+      assert.equal(result.version, '1.1.0');
+      assert.equal(result.tag, 'v1.1.0');
 
       // Verify files were created
       const versions = await git.readFile('.pls/versions.json');
-      assertEquals(JSON.parse(versions!)['.'].version, '1.1.0');
+      assert.equal(JSON.parse(versions!)['.'].version, '1.1.0');
 
       // Verify tag exists
       const tagExists = await git.tagExists('v1.1.0');
-      assertEquals(tagExists, true);
+      assert.equal(tagExists, true);
 
       // Verify changelog was created
-      const changelog = await git.readFile('CHANGELOG.md');
-      assertStringIncludes(changelog!, '## 1.1.0');
-      assertStringIncludes(changelog!, 'add awesome feature');
+      const changelog = (await git.readFile('CHANGELOG.md')) ?? '';
+      assert.ok(changelog.includes('## 1.1.0'), changelog);
+      assert.ok(changelog.includes('add awesome feature'), changelog);
     } finally {
       await cleanup();
     }
   });
 
-  await t.step('includes breaking changes in changelog', async () => {
+  await t.test('includes breaking changes in changelog', async () => {
     const { git, cleanup } = await createTestRepo();
 
     try {
@@ -177,16 +178,16 @@ Deno.test('localReleaseWorkflow', async (t) => {
         push: false,
       });
 
-      assertEquals(result.version, '2.0.0');
+      assert.equal(result.version, '2.0.0');
 
-      const changelog = await git.readFile('CHANGELOG.md');
-      assertStringIncludes(changelog!, 'Breaking Changes');
+      const changelog = (await git.readFile('CHANGELOG.md')) ?? '';
+      assert.ok(changelog.includes('Breaking Changes'), changelog);
     } finally {
       await cleanup();
     }
   });
 
-  await t.step('writes a plain-text tag message and keeps its heading', async () => {
+  await t.test('writes a plain-text tag message and keeps its heading', async () => {
     const { git, cleanup } = await createTestRepo();
 
     try {
@@ -198,18 +199,18 @@ Deno.test('localReleaseWorkflow', async (t) => {
 
       await localReleaseWorkflow(git, { dryRun: false, push: false });
 
-      const message = await git.getTagMessage('v1.1.0');
-      assertStringIncludes(message!, 'Release v1.1.0\n\n## Changes\n- feat(cli): add a\n');
+      const message = (await git.getTagMessage('v1.1.0')) ?? '';
+      assert.ok(message.includes('Release v1.1.0\n\n## Changes\n- feat(cli): add a\n'), message);
       for (const html of ['<details>', '<br>', '&lt;', '&amp;']) {
-        assertEquals(message!.includes(html), false, html);
+        assert.equal(message.includes(html), false, html);
       }
-      assertStringIncludes(message!, '---pls-release---\nversion: 1.1.0\n');
+      assert.ok(message.includes('---pls-release---\nversion: 1.1.0\n'), message);
     } finally {
       await cleanup();
     }
   });
 
-  await t.step('writes commit text as it is, in the changelog and the tag', async () => {
+  await t.test('writes commit text as it is, in the changelog and the tag', async () => {
     const { git, cleanup } = await createTestRepo();
 
     try {
@@ -225,7 +226,7 @@ Deno.test('localReleaseWorkflow', async (t) => {
 
       await localReleaseWorkflow(git, { dryRun: false, push: false });
 
-      assertEquals(
+      assert.equal(
         await git.readFile('CHANGELOG.md'),
         '# Changelog\n\n## 2.0.0\n\n' +
           '### ⚠️ Breaking Changes\n\n' +
@@ -233,12 +234,14 @@ Deno.test('localReleaseWorkflow', async (t) => {
           '### Other Changes\n\n' +
           '- Core: gère les réponses vides — “quotes”\n',
       );
-      const message = await git.getTagMessage('v2.0.0');
-      assertStringIncludes(
-        message!,
-        '## Changes\n- feat(api)!: drop the v1 routes\n- Core: gère les réponses vides — “quotes”\n',
+      const message = (await git.getTagMessage('v2.0.0')) ?? '';
+      assert.ok(
+        message.includes(
+          '## Changes\n- feat(api)!: drop the v1 routes\n- Core: gère les réponses vides — “quotes”\n',
+        ),
+        message,
       );
-      assertEquals(message!.includes('Signed-off-by'), false);
+      assert.equal(message.includes('Signed-off-by'), false);
     } finally {
       await cleanup();
     }
@@ -247,9 +250,9 @@ Deno.test('localReleaseWorkflow', async (t) => {
 
 // --- Transition Workflow ---
 
-Deno.test('a release commits its own files only', async (t) => {
+test('a release commits its own files only', async (t) => {
   for (const kind of ['release', 'transition'] as const) {
-    await t.step(kind, async () => {
+    await t.test(kind, async () => {
       const { dir, git, cleanup } = await createTestRepo();
 
       try {
@@ -266,17 +269,18 @@ Deno.test('a release commits its own files only', async (t) => {
         const result = kind === 'release'
           ? await localReleaseWorkflow(git, { dryRun: false, push: false })
           : await transitionWorkflow(git, 'alpha', 'minor', { dryRun: false, push: false });
-        assertEquals(result.released, true);
+        assert.equal(result.released, true);
 
         const changed = await run(dir, ['git', 'show', '--name-only', '--format=', 'HEAD']);
-        assertEquals(changed.split('\n').sort(), ['.pls/versions.json', 'CHANGELOG.md']);
+        assert.deepEqual(changed.split('\n').sort(), ['.pls/versions.json', 'CHANGELOG.md']);
 
         // untracked, staged, modified and not staged
         const status = await run(dir, ['git', 'status', '--porcelain']);
-        assertEquals(
-          status.split('\n').map((line) => line.trim()).sort(),
-          ['?? .env', 'A  notes.md', 'M src/feature.ts'],
-        );
+        assert.deepEqual(status.split('\n').map((line) => line.trim()).sort(), [
+          '?? .env',
+          'A  notes.md',
+          'M src/feature.ts',
+        ]);
       } finally {
         await cleanup();
       }
@@ -284,80 +288,80 @@ Deno.test('a release commits its own files only', async (t) => {
   }
 });
 
-Deno.test('a release whose tag is taken', async (t) => {
+test('a release whose tag is taken', async (t) => {
   for (const kind of ['release', 'transition'] as const) {
     for (const dryRun of [true, false]) {
-      await t.step(
-        `${kind}, ${dryRun ? 'dry run' : 'execute'}: stops before it changes anything`,
-        async () => {
-          const { dir, git, cleanup } = await createTestRepo();
+      await t.test(`${kind}, ${dryRun ? 'dry run' : 'execute'}: stops before it changes anything`, async () => {
+        const { dir, git, cleanup } = await createTestRepo();
 
-          try {
-            await setupVersionedRepo(git, '1.0.0');
-            await git.writeFile('src/feature.ts', 'export const a = 1;\n');
-            await git.commitAll('feat: add a');
-            const tag = kind === 'release' ? 'v1.1.0' : 'v1.1.0-alpha.0';
-            await run(dir, ['git', 'tag', tag]);
-            const head = await git.getHeadRevision();
+        try {
+          await setupVersionedRepo(git, '1.0.0');
+          await git.writeFile('src/feature.ts', 'export const a = 1;\n');
+          await git.commitAll('feat: add a');
+          const tag = kind === 'release' ? 'v1.1.0' : 'v1.1.0-alpha.0';
+          await run(dir, ['git', 'tag', tag]);
+          const head = await git.getHeadRevision();
 
-            const error = await assertRejects(
-              () =>
-                kind === 'release'
-                  ? localReleaseWorkflow(git, { dryRun, push: false })
-                  : transitionWorkflow(git, 'alpha', 'minor', { dryRun, push: false }),
-              PlsError,
-            );
-            assertEquals(error.code, 'TAG_EXISTS');
-            assertStringIncludes(error.message, `the tag ${tag} already exists`);
-            assertStringIncludes(error.message, `git tag -d ${tag}`);
+          await assert.rejects(
+            () =>
+              kind === 'release'
+                ? localReleaseWorkflow(git, { dryRun, push: false })
+                : transitionWorkflow(git, 'alpha', 'minor', { dryRun, push: false }),
+            (error: unknown) => {
+              assert.ok(error instanceof PlsError);
+              assert.equal(error.code, 'TAG_EXISTS');
+              assert.ok(error.message.includes(`the tag ${tag} already exists`), error.message);
+              assert.ok(error.message.includes(`git tag -d ${tag}`), error.message);
+              return true;
+            },
+          );
 
-            assertEquals(await git.getHeadRevision(), head);
-            assertEquals(await run(dir, ['git', 'status', '--porcelain']), '');
-          } finally {
-            await cleanup();
-          }
-        },
-      );
+          assert.equal(await git.getHeadRevision(), head);
+          assert.equal(await run(dir, ['git', 'status', '--porcelain']), '');
+        } finally {
+          await cleanup();
+        }
+      });
     }
   }
 });
 
-Deno.test('a release with a manifest that is not JSON', async (t) => {
+test('a release with a manifest that is not JSON', async (t) => {
   for (const dryRun of [true, false]) {
-    await t.step(
-      `${dryRun ? 'dry run' : 'execute'}: stops before it changes anything`,
-      async () => {
-        const { dir, git, cleanup } = await createTestRepo();
+    await t.test(`${dryRun ? 'dry run' : 'execute'}: stops before it changes anything`, async () => {
+      const { dir, git, cleanup } = await createTestRepo();
 
-        try {
-          await setupVersionedRepo(git, '1.2.2');
-          await git.writeFile('package.json', '{ broken');
-          await git.commitAll('feat: add a package.json');
-          const head = await git.getHeadRevision();
+      try {
+        await setupVersionedRepo(git, '1.2.2');
+        await git.writeFile('package.json', '{ broken');
+        await git.commitAll('feat: add a package.json');
+        const head = await git.getHeadRevision();
 
-          const error = await assertRejects(
-            () => localReleaseWorkflow(git, { dryRun, push: false }),
-            PlsError,
-          );
-          assertEquals(error.code, 'MANIFEST_INVALID');
-          assertStringIncludes(error.message, 'package.json is not valid JSON');
+        await assert.rejects(
+          () => localReleaseWorkflow(git, { dryRun, push: false }),
+          (error: unknown) => {
+            assert.ok(error instanceof PlsError);
+            assert.equal(error.code, 'MANIFEST_INVALID');
+            assert.ok(error.message.includes('package.json is not valid JSON'), error.message);
+            return true;
+          },
+        );
 
-          assertEquals(await git.getHeadRevision(), head);
-          assertEquals(await git.tagExists('v1.3.0'), false);
-          assertEquals(await run(dir, ['git', 'status', '--porcelain']), '');
-          assertEquals(await git.readFile('package.json'), '{ broken');
-        } finally {
-          await cleanup();
-        }
-      },
-    );
+        assert.equal(await git.getHeadRevision(), head);
+        assert.equal(await git.tagExists('v1.3.0'), false);
+        assert.equal(await run(dir, ['git', 'status', '--porcelain']), '');
+        assert.equal(await git.readFile('package.json'), '{ broken');
+      } finally {
+        await cleanup();
+      }
+    });
   }
 });
 
-Deno.test('a release with push', async (t) => {
-  await t.step('pushes the release commit and the tag', async () => {
+test('a release with push', async (t) => {
+  await t.test('pushes the release commit and the tag', async () => {
     const { dir, git, cleanup } = await createTestRepo();
-    const remote = await Deno.makeTempDir({ prefix: 'pls-test-remote-' });
+    const remote = await makeTempDir('pls-test-remote-');
 
     try {
       await run(remote, ['git', 'init', '--bare', '-b', 'main']);
@@ -367,18 +371,21 @@ Deno.test('a release with push', async (t) => {
       await git.commitAll('feat: add a');
 
       const result = await localReleaseWorkflow(git, { dryRun: false, push: true });
-      assertEquals(result.tag, 'v1.1.0');
+      assert.equal(result.tag, 'v1.1.0');
 
-      assertEquals(await run(remote, ['git', 'rev-parse', 'main']), await git.getHeadRevision());
-      assertEquals(await run(remote, ['git', 'tag']), 'v1.1.0');
+      assert.equal(
+        await run(remote, ['git', 'rev-parse', 'main']),
+        await git.getHeadRevision(),
+      );
+      assert.equal(await run(remote, ['git', 'tag']), 'v1.1.0');
     } finally {
       await cleanup();
-      await Deno.remove(remote, { recursive: true });
+      await removeDir(remote);
     }
   });
 
   for (const kind of ['release', 'transition'] as const) {
-    await t.step(`${kind}: a failed push says that the release exists`, async () => {
+    await t.test(`${kind}: a failed push says that the release exists`, async () => {
       // No remote: the push cannot work.
       const { git, cleanup } = await createTestRepo();
 
@@ -388,18 +395,24 @@ Deno.test('a release with push', async (t) => {
         await git.commitAll('feat: add a');
 
         const tag = kind === 'release' ? 'v1.1.0' : 'v1.1.0-alpha.0';
-        const error = await assertRejects(
+        await assert.rejects(
           () =>
             kind === 'release'
               ? localReleaseWorkflow(git, { dryRun: false, push: true })
               : transitionWorkflow(git, 'alpha', 'minor', { dryRun: false, push: true }),
-          PlsError,
+          (error: unknown) => {
+            assert.ok(error instanceof PlsError);
+            assert.equal(error.code, 'PUSH_FAILED');
+            assert.ok(error.message.includes(`Released ${tag} in this repository`), error.message);
+            assert.ok(error.message.includes('git push origin HEAD'), error.message);
+            assert.ok(
+              error.message.includes(`git push origin HEAD && git push origin ${tag}`),
+              error.message,
+            );
+            return true;
+          },
         );
-        assertEquals(error.code, 'PUSH_FAILED');
-        assertStringIncludes(error.message, `Released ${tag} in this repository`);
-        assertStringIncludes(error.message, 'git push origin HEAD');
-        assertStringIncludes(error.message, `git push origin HEAD && git push origin ${tag}`);
-        assertEquals(await git.tagExists(tag), true);
+        assert.equal(await git.tagExists(tag), true);
       } finally {
         await cleanup();
       }
@@ -407,8 +420,8 @@ Deno.test('a release with push', async (t) => {
   }
 });
 
-Deno.test('transitionWorkflow', async (t) => {
-  await t.step('transitions stable to alpha', async () => {
+test('transitionWorkflow', async (t) => {
+  await t.test('transitions stable to alpha', async () => {
     const { git, cleanup } = await createTestRepo();
 
     try {
@@ -419,14 +432,14 @@ Deno.test('transitionWorkflow', async (t) => {
         push: false,
       });
 
-      assertEquals(result.version, '1.1.0-alpha.0');
-      assertEquals(result.tag, 'v1.1.0-alpha.0');
+      assert.equal(result.version, '1.1.0-alpha.0');
+      assert.equal(result.tag, 'v1.1.0-alpha.0');
     } finally {
       await cleanup();
     }
   });
 
-  await t.step('transitions alpha to beta', async () => {
+  await t.test('transitions alpha to beta', async () => {
     const { git, cleanup } = await createTestRepo();
 
     try {
@@ -437,13 +450,13 @@ Deno.test('transitionWorkflow', async (t) => {
         push: false,
       });
 
-      assertEquals(result.version, '1.1.0-beta.0');
+      assert.equal(result.version, '1.1.0-beta.0');
     } finally {
       await cleanup();
     }
   });
 
-  await t.step('transitions beta to rc', async () => {
+  await t.test('transitions beta to rc', async () => {
     const { git, cleanup } = await createTestRepo();
 
     try {
@@ -454,13 +467,13 @@ Deno.test('transitionWorkflow', async (t) => {
         push: false,
       });
 
-      assertEquals(result.version, '1.1.0-rc.0');
+      assert.equal(result.version, '1.1.0-rc.0');
     } finally {
       await cleanup();
     }
   });
 
-  await t.step('transitions rc to stable', async () => {
+  await t.test('transitions rc to stable', async () => {
     const { git, cleanup } = await createTestRepo();
 
     try {
@@ -471,13 +484,13 @@ Deno.test('transitionWorkflow', async (t) => {
         push: false,
       });
 
-      assertEquals(result.version, '1.1.0');
+      assert.equal(result.version, '1.1.0');
     } finally {
       await cleanup();
     }
   });
 
-  await t.step('creates files when execute', async () => {
+  await t.test('creates files when execute', async () => {
     const { git, cleanup } = await createTestRepo();
 
     try {
@@ -488,22 +501,22 @@ Deno.test('transitionWorkflow', async (t) => {
         push: false,
       });
 
-      assertEquals(result.released, true);
-      assertEquals(result.version, '1.1.0-alpha.0');
+      assert.equal(result.released, true);
+      assert.equal(result.version, '1.1.0-alpha.0');
 
       // Verify tag created
       const tagExists = await git.tagExists('v1.1.0-alpha.0');
-      assertEquals(tagExists, true);
+      assert.equal(tagExists, true);
 
       // Verify versions updated
       const versions = await git.readFile('.pls/versions.json');
-      assertEquals(JSON.parse(versions!)['.'].version, '1.1.0-alpha.0');
+      assert.equal(JSON.parse(versions!)['.'].version, '1.1.0-alpha.0');
     } finally {
       await cleanup();
     }
   });
 
-  await t.step('respects major bump type', async () => {
+  await t.test('respects major bump type', async () => {
     const { git, cleanup } = await createTestRepo();
 
     try {
@@ -514,13 +527,13 @@ Deno.test('transitionWorkflow', async (t) => {
         push: false,
       });
 
-      assertEquals(result.version, '2.0.0-alpha.0');
+      assert.equal(result.version, '2.0.0-alpha.0');
     } finally {
       await cleanup();
     }
   });
 
-  await t.step('respects patch bump type', async () => {
+  await t.test('respects patch bump type', async () => {
     const { git, cleanup } = await createTestRepo();
 
     try {
@@ -531,7 +544,7 @@ Deno.test('transitionWorkflow', async (t) => {
         push: false,
       });
 
-      assertEquals(result.version, '1.0.1-alpha.0');
+      assert.equal(result.version, '1.0.1-alpha.0');
     } finally {
       await cleanup();
     }
@@ -540,8 +553,8 @@ Deno.test('transitionWorkflow', async (t) => {
 
 // --- Version File Sync ---
 
-Deno.test('workflow syncs TypeScript version file', async (t) => {
-  await t.step('updates versionFile when configured', async () => {
+test('workflow syncs TypeScript version file', async (t) => {
+  await t.test('updates versionFile when configured', async () => {
     const { git, cleanup } = await createTestRepo();
 
     try {
@@ -578,11 +591,11 @@ Deno.test('workflow syncs TypeScript version file', async (t) => {
         push: false,
       });
 
-      assertEquals(result.version, '1.1.0');
+      assert.equal(result.version, '1.1.0');
 
       // Verify version file was updated (preserves original double quotes)
-      const versionContent = await git.readFile('src/version.ts');
-      assertStringIncludes(versionContent!, 'VERSION = "1.1.0"');
+      const versionContent = (await git.readFile('src/version.ts')) ?? '';
+      assert.ok(versionContent.includes('VERSION = "1.1.0"'), versionContent);
     } finally {
       await cleanup();
     }
@@ -601,9 +614,9 @@ async function releaseCommitPaths(dir: string): Promise<string[]> {
   return (await run(dir, ['git', 'show', '--name-only', '--format=', 'HEAD'])).split('\n').sort();
 }
 
-Deno.test('a release of a Deno workspace', async (t) => {
+test('a release of a Deno workspace', async (t) => {
   for (const kind of ['release', 'transition'] as const) {
-    await t.step(`${kind}: every member's deno.json gets the version`, async () => {
+    await t.test(`${kind}: every member's deno.json gets the version`, async () => {
       const { dir, git, cleanup } = await createTestRepo();
 
       try {
@@ -634,37 +647,35 @@ Deno.test('a release of a Deno workspace', async (t) => {
           : await transitionWorkflow(git, 'alpha', 'minor', { dryRun: false, push: false });
         const version = kind === 'release' ? '1.1.0' : '1.1.0-alpha.0';
 
-        assertEquals(result.workspaceManifests, [
+        assert.deepEqual(result.workspaceManifests, [
           'packages/core/deno.json',
           'packages/cli/deno.json',
         ]);
         for (const path of ['deno.json', 'packages/core/deno.json', 'packages/cli/deno.json']) {
-          assertEquals(await versionOf(git, path), version, path);
+          assert.equal(await versionOf(git, path), version, path);
         }
         // In place: the comments stay.
-        assertStringIncludes(
-          (await git.readFile('packages/core/deno.json'))!,
-          '// published to JSR',
-        );
-        assertEquals(JSON.parse((await git.readFile('.pls/versions.json'))!), {
+        const core = (await git.readFile('packages/core/deno.json'))!;
+        assert.ok(core.includes('// published to JSR'), core);
+        assert.deepEqual(JSON.parse((await git.readFile('.pls/versions.json'))!), {
           '.': { version },
           'packages/core': { version },
         });
-        assertEquals(await releaseCommitPaths(dir), [
+        assert.deepEqual(await releaseCommitPaths(dir), [
           '.pls/versions.json',
           'CHANGELOG.md',
           'deno.json',
           'packages/cli/deno.json',
           'packages/core/deno.json',
         ]);
-        assertEquals(await run(dir, ['git', 'status', '--porcelain']), '');
+        assert.equal(await run(dir, ['git', 'status', '--porcelain']), '');
       } finally {
         await cleanup();
       }
     });
   }
 
-  await t.step('a dry run names the members and changes nothing', async () => {
+  await t.test('a dry run names the members and changes nothing', async () => {
     const { dir, git, cleanup } = await createTestRepo();
 
     try {
@@ -676,46 +687,49 @@ Deno.test('a release of a Deno workspace', async (t) => {
 
       const result = await localReleaseWorkflow(git, { dryRun: true, push: false });
 
-      assertEquals(result.workspaceManifests, ['packages/core/deno.json']);
-      assertEquals(await versionOf(git, 'packages/core/deno.json'), '0.1.0');
-      assertEquals(await run(dir, ['git', 'status', '--porcelain']), '');
+      assert.deepEqual(result.workspaceManifests, ['packages/core/deno.json']);
+      assert.equal(await versionOf(git, 'packages/core/deno.json'), '0.1.0');
+      assert.equal(await run(dir, ['git', 'status', '--porcelain']), '');
     } finally {
       await cleanup();
     }
   });
 
   for (const dryRun of [true, false]) {
-    await t.step(
-      `${dryRun ? 'dry run' : 'execute'}: a listed member without a manifest stops the release`,
-      async () => {
-        const { dir, git, cleanup } = await createTestRepo();
+    await t.test(`${dryRun ? 'dry run' : 'execute'}: a listed member without a manifest stops the release`, async () => {
+      const { dir, git, cleanup } = await createTestRepo();
 
-        try {
-          await git.writeFile(
-            'deno.json',
-            '{ "version": "1.0.0", "workspace": ["./packages/core", "./packages/gone"] }\n',
-          );
-          await git.writeFile('packages/core/deno.json', '{ "version": "1.0.0" }\n');
-          await setupVersionedRepo(git, '1.0.0');
-          await git.writeFile('packages/core/mod.ts', 'export const a = 1;\n');
-          await git.commitAll('feat(core): add a');
-          const head = await git.getHeadRevision();
+      try {
+        await git.writeFile(
+          'deno.json',
+          '{ "version": "1.0.0", "workspace": ["./packages/core", "./packages/gone"] }\n',
+        );
+        await git.writeFile('packages/core/deno.json', '{ "version": "1.0.0" }\n');
+        await setupVersionedRepo(git, '1.0.0');
+        await git.writeFile('packages/core/mod.ts', 'export const a = 1;\n');
+        await git.commitAll('feat(core): add a');
+        const head = await git.getHeadRevision();
 
-          const error = await assertRejects(
-            () => localReleaseWorkflow(git, { dryRun, push: false }),
-            PlsError,
-          );
-          assertEquals(error.code, 'WORKSPACE_MEMBER_NOT_FOUND');
-          assertStringIncludes(error.message, '"./packages/gone" (in "workspace" of deno.json)');
+        await assert.rejects(
+          () => localReleaseWorkflow(git, { dryRun, push: false }),
+          (error: unknown) => {
+            assert.ok(error instanceof PlsError);
+            assert.equal(error.code, 'WORKSPACE_MEMBER_NOT_FOUND');
+            assert.ok(
+              error.message.includes('"./packages/gone" (in "workspace" of deno.json)'),
+              error.message,
+            );
+            return true;
+          },
+        );
 
-          assertEquals(await git.getHeadRevision(), head);
-          assertEquals(await git.tagExists('v1.1.0'), false);
-          assertEquals(await run(dir, ['git', 'status', '--porcelain']), '');
-        } finally {
-          await cleanup();
-        }
-      },
-    );
+        assert.equal(await git.getHeadRevision(), head);
+        assert.equal(await git.tagExists('v1.1.0'), false);
+        assert.equal(await run(dir, ['git', 'status', '--porcelain']), '');
+      } finally {
+        await cleanup();
+      }
+    });
   }
 });
 
@@ -753,62 +767,59 @@ const NPM_WORKSPACE_LOCKFILE = `{
 }
 `;
 
-Deno.test('a release of an npm workspace with "packages/*"', async (t) => {
-  await t.step(
-    'every package.json and package-lock.json get the version; a directory without one is left',
-    async () => {
-      const { dir, git, cleanup } = await createTestRepo();
+test('a release of an npm workspace with "packages/*"', async (t) => {
+  await t.test('every package.json and package-lock.json get the version; a directory without one is left', async () => {
+    const { dir, git, cleanup } = await createTestRepo();
 
-      try {
-        await git.writeFile(
-          'package.json',
-          '{\n  "name": "acme",\n  "private": true,\n  "version": "2.3.0",\n' +
-            '  "workspaces": ["packages/*"]\n}\n',
-        );
-        await git.writeFile(
-          'packages/web/package.json',
-          '{\n  "name": "@acme/web",\n  "version": "2.3.0"\n}\n',
-        );
-        await git.writeFile(
-          'packages/api/package.json',
-          '{\n  "name": "@acme/api",\n  "version": "2.2.0"\n}\n',
-        );
-        const fixtures = '{ "version": "9.9.9" }\n';
-        await git.writeFile('packages/fixtures/data.json', fixtures);
-        await git.writeFile('package-lock.json', NPM_WORKSPACE_LOCKFILE);
-        await setupVersionedRepo(git, '2.3.0');
-        await git.writeFile('packages/web/index.js', 'export {};\n');
-        await git.commitAll('fix(web): handle empty input');
+    try {
+      await git.writeFile(
+        'package.json',
+        '{\n  "name": "acme",\n  "private": true,\n  "version": "2.3.0",\n' +
+          '  "workspaces": ["packages/*"]\n}\n',
+      );
+      await git.writeFile(
+        'packages/web/package.json',
+        '{\n  "name": "@acme/web",\n  "version": "2.3.0"\n}\n',
+      );
+      await git.writeFile(
+        'packages/api/package.json',
+        '{\n  "name": "@acme/api",\n  "version": "2.2.0"\n}\n',
+      );
+      const fixtures = '{ "version": "9.9.9" }\n';
+      await git.writeFile('packages/fixtures/data.json', fixtures);
+      await git.writeFile('package-lock.json', NPM_WORKSPACE_LOCKFILE);
+      await setupVersionedRepo(git, '2.3.0');
+      await git.writeFile('packages/web/index.js', 'export {};\n');
+      await git.commitAll('fix(web): handle empty input');
 
-        const result = await localReleaseWorkflow(git, { dryRun: false, push: false });
+      const result = await localReleaseWorkflow(git, { dryRun: false, push: false });
 
-        assertEquals(result.version, '2.3.1');
-        assertEquals(result.workspaceManifests, [
-          'packages/api/package.json',
-          'packages/web/package.json',
-        ]);
-        for (
-          const path of ['package.json', 'packages/api/package.json', 'packages/web/package.json']
-        ) {
-          assertEquals(await versionOf(git, path), '2.3.1', path);
-        }
-        assertEquals(await git.readFile('packages/fixtures/data.json'), fixtures);
-        // As npm writes it once the package.json files are at 2.3.1.
-        assertEquals(
-          await git.readFile('package-lock.json'),
-          NPM_WORKSPACE_LOCKFILE.replace(/"version": "2\.[23]\.0"/g, '"version": "2.3.1"'),
-        );
-        assertEquals(await releaseCommitPaths(dir), [
-          '.pls/versions.json',
-          'CHANGELOG.md',
-          'package-lock.json',
-          'package.json',
-          'packages/api/package.json',
-          'packages/web/package.json',
-        ]);
-      } finally {
-        await cleanup();
+      assert.equal(result.version, '2.3.1');
+      assert.deepEqual(result.workspaceManifests, [
+        'packages/api/package.json',
+        'packages/web/package.json',
+      ]);
+      for (
+        const path of ['package.json', 'packages/api/package.json', 'packages/web/package.json']
+      ) {
+        assert.equal(await versionOf(git, path), '2.3.1', path);
       }
-    },
-  );
+      assert.equal(await git.readFile('packages/fixtures/data.json'), fixtures);
+      // As npm writes it once the package.json files are at 2.3.1.
+      assert.equal(
+        await git.readFile('package-lock.json'),
+        NPM_WORKSPACE_LOCKFILE.replace(/"version": "2\.[23]\.0"/g, '"version": "2.3.1"'),
+      );
+      assert.deepEqual(await releaseCommitPaths(dir), [
+        '.pls/versions.json',
+        'CHANGELOG.md',
+        'package-lock.json',
+        'package.json',
+        'packages/api/package.json',
+        'packages/web/package.json',
+      ]);
+    } finally {
+      await cleanup();
+    }
+  });
 });

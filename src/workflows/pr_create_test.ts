@@ -3,7 +3,8 @@
  * it runs.
  */
 
-import { assertEquals, assertRejects, assertStringIncludes } from '@std/assert';
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
 import type { CodeHost, HostCommit, LocalRepo } from '../domain/vcs.ts';
 import type { Commit, FileChanges, PullRequest } from '../domain/types.ts';
 import { PlsError } from '../lib/error.ts';
@@ -109,7 +110,7 @@ function fixture(
 
 const options = { baseBranch: 'main', releaseBranch: 'pls-release', dryRun: false };
 
-Deno.test('prepWorkflow: the release commit has the manifests and the npm lockfile', async () => {
+test('prepWorkflow: the release commit has the manifests and the npm lockfile', async () => {
   const f = fixture(['c1'], { c1: [commit('add export command')] });
   const lockfile = '{\n  "name": "app",\n  "version": "1.0.0",\n  "lockfileVersion": 3,\n' +
     '  "requires": true,\n  "packages": {\n    "": {\n      "name": "app",\n' +
@@ -120,23 +121,23 @@ Deno.test('prepWorkflow: the release commit has the manifests and the npm lockfi
   await prepWorkflow(f.repo, f.host, options);
 
   const released = f.commits[0].files;
-  assertEquals(released.get('package.json'), '{\n  "name": "app",\n  "version": "1.1.0"\n}\n');
-  assertEquals(released.get('package-lock.json'), lockfile.replaceAll('1.0.0', '1.1.0'));
+  assert.equal(released.get('package.json'), '{\n  "name": "app",\n  "version": "1.1.0"\n}\n');
+  assert.equal(released.get('package-lock.json'), lockfile.replaceAll('1.0.0', '1.1.0'));
 });
 
-Deno.test('prepWorkflow and a moving base branch', async (t) => {
-  await t.step('reads and builds on one commit of the base branch', async () => {
+test('prepWorkflow and a moving base branch', async (t) => {
+  await t.test('reads and builds on one commit of the base branch', async () => {
     const f = fixture(['c1'], { c1: [commit('add export command')] });
 
     const result = await prepWorkflow(f.repo, f.host, options);
 
-    assertEquals(result.bump?.to, '1.1.0');
-    assertEquals(f.branchUpdates, ['release-on-c1']);
+    assert.equal(result.bump?.to, '1.1.0');
+    assert.deepEqual(f.branchUpdates, ['release-on-c1']);
     // Every file is read at that commit, never at "whatever main is now".
-    assertEquals([...new Set(f.reads)], ['c1']);
+    assert.deepEqual([...new Set(f.reads)], ['c1']);
   });
 
-  await t.step('prepares the release again when the branch moved before the write', async () => {
+  await t.test('prepares the release again when the branch moved before the write', async () => {
     // Snapshot c1, and by the time the commit is built main is at c2.
     const f = fixture(['c1', 'c2'], {
       c1: [commit('add export command')],
@@ -146,37 +147,39 @@ Deno.test('prepWorkflow and a moving base branch', async (t) => {
     const result = await prepWorkflow(f.repo, f.host, options);
 
     // The stale attempt wrote neither the branch nor the PR.
-    assertEquals(f.branchUpdates, ['release-on-c2']);
-    assertEquals(f.prBodies.length, 1);
-    assertEquals(result.bump?.commits.length, 2);
-    assertEquals(f.commits.at(-1)?.changelog.includes('handle empty input'), true);
+    assert.deepEqual(f.branchUpdates, ['release-on-c2']);
+    assert.equal(f.prBodies.length, 1);
+    assert.equal(result.bump?.commits.length, 2);
+    assert.equal(f.commits.at(-1)?.changelog.includes('handle empty input'), true);
     // The second attempt asked for the history up to the new tip.
-    assertEquals(f.asked, ['HEAD', 'c2']);
+    assert.deepEqual(f.asked, ['HEAD', 'c2']);
   });
 
-  await t.step('gives up, without writing, when the branch keeps moving', async () => {
+  await t.test('gives up, without writing, when the branch keeps moving', async () => {
     const tips = ['c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7'];
     const f = fixture(tips, Object.fromEntries(tips.map((tip) => [tip, [commit('change')]])));
 
-    const error = await assertRejects(() => prepWorkflow(f.repo, f.host, options), PlsError);
-
-    assertEquals(error.code, 'BASE_BRANCH_MOVING');
-    assertEquals(f.branchUpdates, []);
-    assertEquals(f.prBodies, []);
+    await assert.rejects(() => prepWorkflow(f.repo, f.host, options), (error: unknown) => {
+      assert.ok(error instanceof PlsError);
+      assert.equal(error.code, 'BASE_BRANCH_MOVING');
+      return true;
+    });
+    assert.deepEqual(f.branchUpdates, []);
+    assert.deepEqual(f.prBodies, []);
   });
 
-  await t.step('a dry run writes nothing and does not need the second look', async () => {
+  await t.test('a dry run writes nothing and does not need the second look', async () => {
     const f = fixture(['c1', 'c2'], { c1: [commit('add export command')] });
 
     const result = await prepWorkflow(f.repo, f.host, { ...options, dryRun: true });
 
-    assertEquals(result.dryRun, true);
-    assertEquals(f.commits, []);
-    assertEquals(f.branchUpdates, []);
+    assert.equal(result.dryRun, true);
+    assert.deepEqual(f.commits, []);
+    assert.deepEqual(f.branchUpdates, []);
   });
 });
 
-Deno.test('prepWorkflow and commits pushed to the release branch', async (t) => {
+test('prepWorkflow and commits pushed to the release branch', async (t) => {
   const pr: PullRequest = { number: 9, title: 't', body: '', branch: 'pls-release', url: 'u' };
   const generated: HostCommit = {
     rev: 'aaaaaaa1',
@@ -185,7 +188,7 @@ Deno.test('prepWorkflow and commits pushed to the release branch', async (t) => 
     parents: ['c0'],
   };
 
-  await t.step('names the discarded commit in a comment on the PR', async () => {
+  await t.test('names the discarded commit in a comment on the PR', async () => {
     const f = fixture(['c1'], { c1: [commit('add export command')] }, pr, [
       generated,
       { rev: 'bbbbbbb2cccc', message: 'docs: reword changelog', parents: ['aaaaaaa1'] },
@@ -193,47 +196,53 @@ Deno.test('prepWorkflow and commits pushed to the release branch', async (t) => 
 
     await prepWorkflow(f.repo, f.host, options);
 
-    assertEquals(f.branchUpdates, ['release-on-c1']);
-    assertEquals(f.comments.length, 1);
-    assertEquals(f.comments[0].includes('`bbbbbbb` docs: reword changelog'), true);
+    assert.deepEqual(f.branchUpdates, ['release-on-c1']);
+    assert.equal(f.comments.length, 1);
+    assert.equal(f.comments[0].includes('`bbbbbbb` docs: reword changelog'), true);
   });
 
-  await t.step('says nothing when the branch holds only what pls generated', async () => {
+  await t.test('says nothing when the branch holds only what pls generated', async () => {
     const f = fixture(['c1'], { c1: [commit('add export command')] }, pr, [generated]);
 
     await prepWorkflow(f.repo, f.host, options);
 
-    assertEquals(f.comments, []);
+    assert.deepEqual(f.comments, []);
   });
 });
 
-Deno.test('prepWorkflow and a changelog too long for the description', async (t) => {
+test('prepWorkflow and a changelog too long for the description', async (t) => {
   const many = Array.from(
     { length: 600 },
     (_, i) => commit(`add generated capability ${i} ${'x'.repeat(150)}`),
   );
 
-  await t.step('opens the PR, linking to the CHANGELOG.md of the release commit', async () => {
+  await t.test('opens the PR, linking to the CHANGELOG.md of the release commit', async () => {
     const f = fixture(['c1'], { c1: many });
 
     await prepWorkflow(f.repo, f.host, options);
 
     const [body] = f.prBodies;
-    assertEquals(body.length <= 65_536, true);
-    assertStringIncludes(
+    assert.equal(body.length <= 65_536, true);
+    assert.ok(
+      body.includes(
+        'all 600 are in [CHANGELOG.md in this pull request](https://host.test/blob/release-on-c1/CHANGELOG.md).',
+      ),
       body,
-      'all 600 are in [CHANGELOG.md in this pull request](https://host.test/blob/release-on-c1/CHANGELOG.md).',
     );
     // The commit holds every entry the description leaves out.
-    assertStringIncludes(f.commits[0].changelog, 'add generated capability 599');
+    assert.ok(
+      f.commits[0].changelog.includes('add generated capability 599'),
+      f.commits[0].changelog,
+    );
   });
 
-  await t.step('a dry run names the file without a link: there is no commit yet', async () => {
+  await t.test('a dry run names the file without a link: there is no commit yet', async () => {
     const f = fixture(['c1'], { c1: many });
 
     const result = await prepWorkflow(f.repo, f.host, { ...options, dryRun: true });
 
-    assertStringIncludes(result.pr!.body, 'all 600 are in CHANGELOG.md in this pull request._');
-    assertEquals(result.pr!.body.includes('host.test'), false);
+    const body = result.pr!.body;
+    assert.ok(body.includes('all 600 are in CHANGELOG.md in this pull request._'), body);
+    assert.equal(body.includes('host.test'), false);
   });
 });

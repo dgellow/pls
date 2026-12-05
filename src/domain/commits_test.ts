@@ -2,7 +2,8 @@
  * Tests for commit parsing.
  */
 
-import { assertEquals } from '@std/assert';
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
 import {
   filterReleasableCommits,
   groupByType,
@@ -13,44 +14,44 @@ import {
 import { parseGitLog } from '../clients/git/parse.ts';
 import type { Commit, CommitType } from './types.ts';
 
-Deno.test('parseCommitMessage', async (t) => {
-  await t.step('parses conventional commit with type and description', () => {
+test('parseCommitMessage', async (t) => {
+  await t.test('parses conventional commit with type and description', () => {
     const result = parseCommitMessage('abc123', 'feat: add new feature');
-    assertEquals(result?.type, 'feat');
-    assertEquals(result?.scope, null);
-    assertEquals(result?.description, 'add new feature');
-    assertEquals(result?.breaking, false);
+    assert.equal(result?.type, 'feat');
+    assert.equal(result?.scope, null);
+    assert.equal(result?.description, 'add new feature');
+    assert.equal(result?.breaking, false);
   });
 
-  await t.step('parses commit with scope', () => {
+  await t.test('parses commit with scope', () => {
     const result = parseCommitMessage('abc123', 'fix(api): resolve endpoint issue');
-    assertEquals(result?.type, 'fix');
-    assertEquals(result?.scope, 'api');
-    assertEquals(result?.description, 'resolve endpoint issue');
+    assert.equal(result?.type, 'fix');
+    assert.equal(result?.scope, 'api');
+    assert.equal(result?.description, 'resolve endpoint issue');
   });
 
-  await t.step('parses breaking change with !', () => {
+  await t.test('parses breaking change with !', () => {
     const result = parseCommitMessage('abc123', 'feat!: breaking change');
-    assertEquals(result?.type, 'feat');
-    assertEquals(result?.breaking, true);
-    assertEquals(result?.description, 'breaking change');
+    assert.equal(result?.type, 'feat');
+    assert.equal(result?.breaking, true);
+    assert.equal(result?.description, 'breaking change');
   });
 
-  await t.step('parses breaking change with scope', () => {
+  await t.test('parses breaking change with scope', () => {
     const result = parseCommitMessage('abc123', 'refactor(core)!: major refactor');
-    assertEquals(result?.type, 'refactor');
-    assertEquals(result?.scope, 'core');
-    assertEquals(result?.breaking, true);
+    assert.equal(result?.type, 'refactor');
+    assert.equal(result?.scope, 'core');
+    assert.equal(result?.breaking, true);
   });
 
-  await t.step('gives a commit without a type prefix no type', () => {
+  await t.test('gives a commit without a type prefix no type', () => {
     const result = parseCommitMessage('abc123', 'Random commit message');
-    assertEquals(result?.type, null);
-    assertEquals(result?.description, 'Random commit message');
-    assertEquals(result?.breaking, false);
+    assert.equal(result?.type, null);
+    assert.equal(result?.description, 'Random commit message');
+    assert.equal(result?.breaking, false);
   });
 
-  await t.step('keeps a prefix that is not a type in the description', () => {
+  await t.test('keeps a prefix that is not a type in the description', () => {
     for (
       const header of [
         'Core: a handler without a response may fall off the end',
@@ -61,81 +62,81 @@ Deno.test('parseCommitMessage', async (t) => {
       ]
     ) {
       const result = parseCommitMessage('abc123', header);
-      assertEquals(result?.type, null, header);
-      assertEquals(result?.scope, null, header);
-      assertEquals(result?.description, header);
+      assert.equal(result?.type, null, header);
+      assert.equal(result?.scope, null, header);
+      assert.equal(result?.description, header);
     }
   });
 
-  await t.step('reads a type case-insensitively', () => {
+  await t.test('reads a type case-insensitively', () => {
     const result = parseCommitMessage('abc123', 'Feat(API): add endpoint');
-    assertEquals(result?.type, 'feat');
-    assertEquals(result?.scope, 'API');
-    assertEquals(result?.description, 'add endpoint');
+    assert.equal(result?.type, 'feat');
+    assert.equal(result?.scope, 'API');
+    assert.equal(result?.description, 'add endpoint');
   });
 
-  await t.step('keeps a breaking change declared by a commit without a type', () => {
+  await t.test('keeps a breaking change declared by a commit without a type', () => {
     const bang = parseCommitMessage('abc123', 'core!: drop the v1 handlers');
-    assertEquals(bang?.type, null);
-    assertEquals(bang?.description, 'core!: drop the v1 handlers');
-    assertEquals(bang?.breaking, true);
+    assert.equal(bang?.type, null);
+    assert.equal(bang?.description, 'core!: drop the v1 handlers');
+    assert.equal(bang?.breaking, true);
 
     const footer = parseCommitMessage(
       'abc123',
       'Rewrite the parser\n\nBREAKING CHANGE: the v1 syntax is gone',
     );
-    assertEquals(footer?.type, null);
-    assertEquals(footer?.breaking, true);
+    assert.equal(footer?.type, null);
+    assert.equal(footer?.breaking, true);
   });
 
-  await t.step('parses various commit types', () => {
-    assertEquals(parseCommitMessage('a', 'fix: bug fix')?.type, 'fix');
-    assertEquals(parseCommitMessage('a', 'docs: update readme')?.type, 'docs');
-    assertEquals(parseCommitMessage('a', 'style: format code')?.type, 'style');
-    assertEquals(parseCommitMessage('a', 'refactor: cleanup')?.type, 'refactor');
-    assertEquals(parseCommitMessage('a', 'test: add tests')?.type, 'test');
-    assertEquals(parseCommitMessage('a', 'chore: update deps')?.type, 'chore');
-    assertEquals(parseCommitMessage('a', 'perf: optimize')?.type, 'perf');
-    assertEquals(parseCommitMessage('a', 'ci: update workflow')?.type, 'ci');
-    assertEquals(parseCommitMessage('a', 'build: update config')?.type, 'build');
+  await t.test('parses various commit types', () => {
+    assert.equal(parseCommitMessage('a', 'fix: bug fix')?.type, 'fix');
+    assert.equal(parseCommitMessage('a', 'docs: update readme')?.type, 'docs');
+    assert.equal(parseCommitMessage('a', 'style: format code')?.type, 'style');
+    assert.equal(parseCommitMessage('a', 'refactor: cleanup')?.type, 'refactor');
+    assert.equal(parseCommitMessage('a', 'test: add tests')?.type, 'test');
+    assert.equal(parseCommitMessage('a', 'chore: update deps')?.type, 'chore');
+    assert.equal(parseCommitMessage('a', 'perf: optimize')?.type, 'perf');
+    assert.equal(parseCommitMessage('a', 'ci: update workflow')?.type, 'ci');
+    assert.equal(parseCommitMessage('a', 'build: update config')?.type, 'build');
   });
 
-  await t.step('parses multiline message with body', () => {
+  await t.test('parses multiline message with body', () => {
     const result = parseCommitMessage(
       'abc123',
       'feat: add feature\n\nThis is the body\nwith multiple lines',
     );
-    assertEquals(result?.description, 'add feature');
-    assertEquals(result?.body, 'This is the body\nwith multiple lines');
+    assert.equal(result?.description, 'add feature');
+    assert.equal(result?.body, 'This is the body\nwith multiple lines');
   });
 
-  await t.step('detects breaking change in body', () => {
+  await t.test('detects breaking change in body', () => {
     const result = parseCommitMessage(
       'abc123',
       'feat: add feature\n\nBREAKING CHANGE: API changed',
     );
-    assertEquals(result?.breaking, true);
+    assert.equal(result?.breaking, true);
   });
 
-  await t.step('detects a BREAKING-CHANGE footer (the hyphenated synonym)', () => {
+  await t.test('detects a BREAKING-CHANGE footer (the hyphenated synonym)', () => {
     const commit = parseCommitMessage(
       'abc123',
       'fix: reject unknown flags\n\nBREAKING-CHANGE: unknown flags are now an error',
     );
 
-    assertEquals(commit?.breaking, true);
+    assert.equal(commit?.breaking, true);
   });
 
-  await t.step('detects a breaking footer among other footers', () => {
+  await t.test('detects a breaking footer among other footers', () => {
     const commit = parseCommitMessage(
       'abc123',
       'feat: new parser\n\nSome explanation.\n\nRefs: #12\nBREAKING CHANGE: old syntax is gone',
     );
 
-    assertEquals(commit?.breaking, true);
+    assert.equal(commit?.breaking, true);
   });
 
-  await t.step('does not treat the words in prose as a breaking change', () => {
+  await t.test('does not treat the words in prose as a breaking change', () => {
     for (
       const body of [
         'This is not a BREAKING CHANGE, existing callers are unaffected.',
@@ -146,25 +147,25 @@ Deno.test('parseCommitMessage', async (t) => {
       ]
     ) {
       const commit = parseCommitMessage('abc123', `fix: handle empty input\n\n${body}`);
-      assertEquals(commit?.breaking, false, body);
+      assert.equal(commit?.breaking, false, body);
     }
   });
 });
 
-Deno.test('parseGitLog', async (t) => {
-  await t.step('parses single commit', () => {
+test('parseGitLog', async (t) => {
+  await t.test('parses single commit', () => {
     const log = `abc123
 feat: add feature
 
 ---commit---`;
     const commits = parseGitLog(log);
-    assertEquals(commits.length, 1);
-    assertEquals(commits[0].rev, 'abc123');
-    assertEquals(commits[0].description, 'add feature');
-    assertEquals(commits[0].type, 'feat');
+    assert.equal(commits.length, 1);
+    assert.equal(commits[0].rev, 'abc123');
+    assert.equal(commits[0].description, 'add feature');
+    assert.equal(commits[0].type, 'feat');
   });
 
-  await t.step('parses multiple commits', () => {
+  await t.test('parses multiple commits', () => {
     const log = `abc123
 feat: first feature
 
@@ -178,22 +179,22 @@ docs: update docs
 
 ---commit---`;
     const commits = parseGitLog(log);
-    assertEquals(commits.length, 3);
-    assertEquals(commits[0].rev, 'abc123');
-    assertEquals(commits[0].type, 'feat');
-    assertEquals(commits[1].rev, 'def456');
-    assertEquals(commits[1].type, 'fix');
-    assertEquals(commits[2].rev, 'ghi789');
-    assertEquals(commits[2].type, 'docs');
+    assert.equal(commits.length, 3);
+    assert.equal(commits[0].rev, 'abc123');
+    assert.equal(commits[0].type, 'feat');
+    assert.equal(commits[1].rev, 'def456');
+    assert.equal(commits[1].type, 'fix');
+    assert.equal(commits[2].rev, 'ghi789');
+    assert.equal(commits[2].type, 'docs');
   });
 
-  await t.step('returns empty array for empty input', () => {
-    assertEquals(parseGitLog(''), []);
-    assertEquals(parseGitLog('   '), []);
+  await t.test('returns empty array for empty input', () => {
+    assert.deepEqual(parseGitLog(''), []);
+    assert.deepEqual(parseGitLog('   '), []);
   });
 });
 
-Deno.test('filterReleasableCommits', async (t) => {
+test('filterReleasableCommits', async (t) => {
   const makeCommit = (
     type: CommitType | null,
     description: string,
@@ -209,48 +210,48 @@ Deno.test('filterReleasableCommits', async (t) => {
     merge,
   });
 
-  await t.step('keeps regular commits', () => {
+  await t.test('keeps regular commits', () => {
     const commits = [
       makeCommit('feat', 'add feature'),
       makeCommit('fix', 'fix bug'),
     ];
     const result = filterReleasableCommits(commits);
-    assertEquals(result.length, 2);
+    assert.equal(result.length, 2);
   });
 
-  await t.step('excludes release commits', () => {
+  await t.test('excludes release commits', () => {
     const commits = [
       makeCommit('chore', 'release v1.0.0'),
       makeCommit('feat', 'add feature'),
     ];
     const result = filterReleasableCommits(commits);
-    assertEquals(result.length, 1);
-    assertEquals(result[0].description, 'add feature');
+    assert.equal(result.length, 1);
+    assert.equal(result[0].description, 'add feature');
   });
 
-  await t.step('excludes merge commits by message heuristic', () => {
+  await t.test('excludes merge commits by message heuristic', () => {
     const commits = [
       makeCommit('chore', 'Merge pull request #123'),
       makeCommit('feat', 'add feature'),
     ];
     const result = filterReleasableCommits(commits);
-    assertEquals(result.length, 1);
+    assert.equal(result.length, 1);
   });
 
-  await t.step('excludes merge commits by merge field', () => {
+  await t.test('excludes merge commits by merge field', () => {
     const commits = [
       makeCommit('feat', 'some merge commit', true),
       makeCommit('feat', 'add feature'),
     ];
     const result = filterReleasableCommits(commits);
-    assertEquals(result.length, 1);
-    assertEquals(result[0].description, 'add feature');
+    assert.equal(result.length, 1);
+    assert.equal(result[0].description, 'add feature');
   });
 });
 
-Deno.test('parseBreakingNotes', async (t) => {
-  await t.step('reads the description and its continuation lines', () => {
-    assertEquals(
+test('parseBreakingNotes', async (t) => {
+  await t.test('reads the description and its continuation lines', () => {
+    assert.deepEqual(
       parseBreakingNotes(
         'Why.\n\nBREAKING CHANGE: `pls prep` prepares the release\nfor the remote commit.\n\n' +
           'Fixes SAM-54\n\nCo-Authored-By: A <a@example.com>',
@@ -259,15 +260,15 @@ Deno.test('parseBreakingNotes', async (t) => {
     );
   });
 
-  await t.step('ends a description at the next trailer line', () => {
-    assertEquals(
+  await t.test('ends a description at the next trailer line', () => {
+    assert.deepEqual(
       parseBreakingNotes('BREAKING-CHANGE: flags are errors\nCo-authored-by: B <b@example.com>'),
       ['flags are errors'],
     );
   });
 
-  await t.step('reads every footer, and no words in prose', () => {
-    assertEquals(
+  await t.test('reads every footer, and no words in prose', () => {
+    assert.deepEqual(
       parseBreakingNotes(
         'This is not a BREAKING CHANGE: of any kind.\n\nBREAKING CHANGE: one\nBREAKING CHANGE: two',
       ),
@@ -275,25 +276,25 @@ Deno.test('parseBreakingNotes', async (t) => {
     );
   });
 
-  await t.step('is part of a parsed commit, which it makes breaking', () => {
+  await t.test('is part of a parsed commit, which it makes breaking', () => {
     const commit = parseCommitMessage('a', 'fix: x\n\nBREAKING CHANGE: the v1 API is gone');
-    assertEquals(commit?.breaking, true);
-    assertEquals(commit?.breakingNotes, ['the v1 API is gone']);
-    assertEquals(parseCommitMessage('a', 'fix!: x')?.breakingNotes, []);
+    assert.equal(commit?.breaking, true);
+    assert.deepEqual(commit?.breakingNotes, ['the v1 API is gone']);
+    assert.deepEqual(parseCommitMessage('a', 'fix!: x')?.breakingNotes, []);
   });
 });
 
-Deno.test('untypedCommits returns the commits without a type', () => {
+test('untypedCommits returns the commits without a type', () => {
   const commits = ['feat: a', 'Update the readme', 'core: b', 'fix: c'].map((m, i) =>
     parseCommitMessage(`r${i}`, m)!
   );
-  assertEquals(untypedCommits(commits).map((c) => c.description), [
+  assert.deepEqual(untypedCommits(commits).map((c) => c.description), [
     'Update the readme',
     'core: b',
   ]);
 });
 
-Deno.test('groupByType', async (t) => {
+test('groupByType', async (t) => {
   const makeCommit = (type: CommitType | null): Commit => ({
     rev: 'abc123',
     type,
@@ -305,7 +306,7 @@ Deno.test('groupByType', async (t) => {
     merge: false,
   });
 
-  await t.step('groups commits by type', () => {
+  await t.test('groups commits by type', () => {
     const commits = [
       makeCommit('feat'),
       makeCommit('fix'),
@@ -314,8 +315,8 @@ Deno.test('groupByType', async (t) => {
     ];
     const grouped = groupByType(commits);
 
-    assertEquals(grouped.get('feat')?.length, 2);
-    assertEquals(grouped.get('fix')?.length, 1);
-    assertEquals(grouped.get('docs')?.length, 1);
+    assert.equal(grouped.get('feat')?.length, 2);
+    assert.equal(grouped.get('fix')?.length, 1);
+    assert.equal(grouped.get('docs')?.length, 1);
   });
 });

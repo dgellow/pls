@@ -2,7 +2,8 @@
  * Tests for PR release workflow.
  */
 
-import { assertEquals, assertRejects, assertStringIncludes } from '@std/assert';
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
 import type { CodeHost, LocalRepo } from '../domain/vcs.ts';
 import type { Commit, CommitType, ReleaseTag } from '../domain/types.ts';
 import { PlsError } from '../lib/error.ts';
@@ -103,8 +104,8 @@ function makeCommit(type: CommitType | null, description: string): Commit {
   };
 }
 
-Deno.test('releaseWorkflow', async (t) => {
-  await t.step('gets commits since previous release tag, not all commits', async () => {
+test('releaseWorkflow', async (t) => {
+  await t.test('gets commits since previous release tag, not all commits', async () => {
     const previousTagRev = 'previous-release-rev';
     let capturedSinceRev: string | null = 'not-called';
 
@@ -141,10 +142,10 @@ Deno.test('releaseWorkflow', async (t) => {
     await releaseWorkflow(repo, host);
 
     // Should have called getCommitsSince with the previous tag's revision
-    assertEquals(capturedSinceRev, previousTagRev);
+    assert.equal(capturedSinceRev, previousTagRev);
   });
 
-  await t.step('handles missing previous tag gracefully', async () => {
+  await t.test('handles missing previous tag gracefully', async () => {
     let capturedSinceRev: string | null = 'not-called';
 
     const repo = createMockRepo({
@@ -164,10 +165,10 @@ Deno.test('releaseWorkflow', async (t) => {
     await releaseWorkflow(repo, host);
 
     // Should have called getCommitsSince with null (no previous tag)
-    assertEquals(capturedSinceRev, null);
+    assert.equal(capturedSinceRev, null);
   });
 
-  await t.step('creates GitHub Release when tag already exists but release missing', async () => {
+  await t.test('creates GitHub Release when tag already exists but release missing', async () => {
     let createReleaseCalled = false;
 
     const repo = createMockRepo({
@@ -206,12 +207,12 @@ Deno.test('releaseWorkflow', async (t) => {
 
     const result = await releaseWorkflow(repo, host);
 
-    assertEquals(result.alreadyExists, true);
-    assertEquals(result.url, 'https://github.com/test/releases/v1.1.0');
-    assertEquals(createReleaseCalled, true);
+    assert.equal(result.alreadyExists, true);
+    assert.equal(result.url, 'https://github.com/test/releases/v1.1.0');
+    assert.equal(createReleaseCalled, true);
   });
 
-  await t.step('returns existing release URL when both tag and release exist', async () => {
+  await t.test('returns existing release URL when both tag and release exist', async () => {
     const repo = createMockRepo({
       ...atReleaseCommit('1.1.0', '1.0.0'),
       getCommitsSince: () => Promise.resolve([makeCommit('feat', 'feature')]),
@@ -239,11 +240,11 @@ Deno.test('releaseWorkflow', async (t) => {
 
     const result = await releaseWorkflow(repo, host);
 
-    assertEquals(result.alreadyExists, true);
-    assertEquals(result.url, 'https://github.com/test/releases/v1.1.0');
+    assert.equal(result.alreadyExists, true);
+    assert.equal(result.url, 'https://github.com/test/releases/v1.1.0');
   });
 
-  await t.step('fails when the release neither exists nor can be created', async () => {
+  await t.test('fails when the release neither exists nor can be created', async () => {
     const repo = createMockRepo({
       ...atReleaseCommit('1.1.0', '1.0.0'),
       getCommitsSince: () => Promise.resolve([]),
@@ -273,14 +274,17 @@ Deno.test('releaseWorkflow', async (t) => {
       getReleaseUrl: () => Promise.resolve(null),
     });
 
-    const error = await assertRejects(() => releaseWorkflow(repo, host), PlsError);
-    assertEquals(error.code, 'RELEASE_CREATE_FAILED');
-    assertStringIncludes(error.message, 'v1.1.0');
-    assertStringIncludes(error.message, '403');
-    assertStringIncludes(error.message, 'contents: write');
+    await assert.rejects(() => releaseWorkflow(repo, host), (error: unknown) => {
+      assert.ok(error instanceof PlsError);
+      assert.equal(error.code, 'RELEASE_CREATE_FAILED');
+      assert.ok(error.message.includes('v1.1.0'), error.message);
+      assert.ok(error.message.includes('403'), error.message);
+      assert.ok(error.message.includes('contents: write'), error.message);
+      return true;
+    });
   });
 
-  await t.step('finds the release when the response to creating it was lost', async () => {
+  await t.test('finds the release when the response to creating it was lost', async () => {
     let created = false;
     const repo = createMockRepo({
       ...atReleaseCommit('1.1.0', '1.0.0'),
@@ -298,11 +302,11 @@ Deno.test('releaseWorkflow', async (t) => {
 
     const result = await releaseWorkflow(repo, host);
 
-    assertEquals(result.released, true);
-    assertEquals(result.url, 'https://github.com/test/releases/v1.1.0');
+    assert.equal(result.released, true);
+    assert.equal(result.url, 'https://github.com/test/releases/v1.1.0');
   });
 
-  await t.step('does not try to create a release that exists', async () => {
+  await t.test('does not try to create a release that exists', async () => {
     let createReleaseCalled = false;
     const repo = createMockRepo({
       ...atReleaseCommit('1.1.0', '1.0.0'),
@@ -330,8 +334,8 @@ Deno.test('releaseWorkflow', async (t) => {
 
     const result = await releaseWorkflow(repo, host);
 
-    assertEquals(result.url, 'https://github.com/test/releases/v1.1.0');
-    assertEquals(createReleaseCalled, false);
+    assert.equal(result.url, 'https://github.com/test/releases/v1.1.0');
+    assert.equal(createReleaseCalled, false);
   });
 
   // Another run creates the tag between this run's lookup and its createTag.
@@ -365,7 +369,7 @@ Deno.test('releaseWorkflow', async (t) => {
     };
   };
 
-  await t.step('a tag another run creates at the same commit is not an error', async () => {
+  await t.test('a tag another run creates at the same commit is not an error', async () => {
     const repo = createMockRepo({
       ...atReleaseCommit('1.1.0', '1.0.0'),
       getCommitsSince: () => Promise.resolve([makeCommit('feat', 'new feature')]),
@@ -378,31 +382,37 @@ Deno.test('releaseWorkflow', async (t) => {
 
     const result = await releaseWorkflow(repo, host);
 
-    assertEquals(result.alreadyExists, true);
-    assertEquals(result.url, 'https://github.com/test/releases/v1.1.0');
+    assert.equal(result.alreadyExists, true);
+    assert.equal(result.url, 'https://github.com/test/releases/v1.1.0');
   });
 
-  await t.step('a tag another run creates at another commit stops the release', async () => {
+  await t.test('a tag another run creates at another commit stops the release', async () => {
     const repo = createMockRepo(atReleaseCommit('1.1.0', '1.0.0'));
     const host = createMockHost(
       concurrentRun('other-rev', new PlsError('Reference already exists', 'GITHUB_API_ERROR')),
     );
 
-    const error = await assertRejects(() => releaseWorkflow(repo, host), PlsError);
-    assertEquals(error.code, 'TAG_ON_OTHER_COMMIT');
-    assertStringIncludes(error.message, 'git push origin :refs/tags/v1.1.0');
+    await assert.rejects(() => releaseWorkflow(repo, host), (error: unknown) => {
+      assert.ok(error instanceof PlsError);
+      assert.equal(error.code, 'TAG_ON_OTHER_COMMIT');
+      assert.ok(error.message.includes('git push origin :refs/tags/v1.1.0'), error.message);
+      return true;
+    });
   });
 
-  await t.step('a failed tag creation with no tag afterwards is the failure', async () => {
+  await t.test('a failed tag creation with no tag afterwards is the failure', async () => {
     const repo = createMockRepo(atReleaseCommit('1.1.0', '1.0.0'));
     const forbidden = new PlsError('may not', 'GITHUB_FORBIDDEN', { status: 403 });
     const host = createMockHost(concurrentRun(null, forbidden));
 
-    const error = await assertRejects(() => releaseWorkflow(repo, host), PlsError);
-    assertEquals(error, forbidden);
+    await assert.rejects(() => releaseWorkflow(repo, host), (error: unknown) => {
+      assert.ok(error instanceof PlsError);
+      assert.deepEqual(error, forbidden);
+      return true;
+    });
   });
 
-  await t.step('creates release after concurrent tag creation', async () => {
+  await t.test('creates release after concurrent tag creation', async () => {
     let createReleaseCalled = false;
 
     const repo = createMockRepo({
@@ -423,12 +433,12 @@ Deno.test('releaseWorkflow', async (t) => {
 
     const result = await releaseWorkflow(repo, host);
 
-    assertEquals(result.alreadyExists, true);
-    assertEquals(result.url, 'https://github.com/test/releases/v1.1.0');
-    assertEquals(createReleaseCalled, true);
+    assert.equal(result.alreadyExists, true);
+    assert.equal(result.url, 'https://github.com/test/releases/v1.1.0');
+    assert.equal(createReleaseCalled, true);
   });
 
-  await t.step('ignores a release block for a version the tree does not have', async () => {
+  await t.test('ignores a release block for a version the tree does not have', async () => {
     const createdTags: string[] = [];
     const repo = createMockRepo({
       // A contributor's commit, squash-merged: the message claims 99.0.0,
@@ -467,55 +477,52 @@ Deno.test('releaseWorkflow', async (t) => {
 
     const result = await releaseWorkflow(repo, host);
 
-    assertEquals(createdTags, []);
-    assertEquals(result.released, false);
-    assertEquals(result.version, '1.0.0');
-    assertEquals(result.alreadyExists, true);
+    assert.deepEqual(createdTags, []);
+    assert.equal(result.released, false);
+    assert.equal(result.version, '1.0.0');
+    assert.equal(result.alreadyExists, true);
   });
 
-  await t.step(
-    'tags the commit that set the version, not a later commit that claims it',
-    async () => {
-      let taggedRev: string | null = null;
-      let tagMessage = '';
-      const repo = createMockRepo({
-        // 1.1.0 was set by an earlier release commit whose tag is missing. HEAD is
-        // a later commit whose message carries a block naming the same version.
-        readFile: (path) =>
-          Promise.resolve(
-            path === '.pls/versions.json' ? JSON.stringify({ '.': { version: '1.1.0' } }) : null,
-          ),
-        findCommitByContent: () => Promise.resolve('release-1.1.0-rev'),
-        getCommitMessage: (ref) =>
-          Promise.resolve(
-            ref === 'release-1.1.0-rev'
-              ? 'chore: release v1.1.0\n\n---pls-release---\nversion: 1.1.0\nfrom: 1.0.0\n' +
-                'type: minor\n---pls-release---'
-              : 'docs: fix typo\n\n---pls-release---\nversion: 1.1.0\nfrom: 0.1.0\n' +
-                'type: major\n---pls-release---',
-          ),
-      });
+  await t.test('tags the commit that set the version, not a later commit that claims it', async () => {
+    let taggedRev: string | null = null;
+    let tagMessage = '';
+    const repo = createMockRepo({
+      // 1.1.0 was set by an earlier release commit whose tag is missing. HEAD is
+      // a later commit whose message carries a block naming the same version.
+      readFile: (path) =>
+        Promise.resolve(
+          path === '.pls/versions.json' ? JSON.stringify({ '.': { version: '1.1.0' } }) : null,
+        ),
+      findCommitByContent: () => Promise.resolve('release-1.1.0-rev'),
+      getCommitMessage: (ref) =>
+        Promise.resolve(
+          ref === 'release-1.1.0-rev'
+            ? 'chore: release v1.1.0\n\n---pls-release---\nversion: 1.1.0\nfrom: 1.0.0\n' +
+              'type: minor\n---pls-release---'
+            : 'docs: fix typo\n\n---pls-release---\nversion: 1.1.0\nfrom: 0.1.0\n' +
+              'type: major\n---pls-release---',
+        ),
+    });
 
-      const host = createMockHost({
-        createTag: (_name, rev, message) => {
-          taggedRev = rev;
-          tagMessage = message;
-          return Promise.resolve();
-        },
-        createRelease: () => Promise.resolve('https://github.com/test/releases/v1.1.0'),
-      });
+    const host = createMockHost({
+      createTag: (_name, rev, message) => {
+        taggedRev = rev;
+        tagMessage = message;
+        return Promise.resolve();
+      },
+      createRelease: () => Promise.resolve('https://github.com/test/releases/v1.1.0'),
+    });
 
-      const result = await releaseWorkflow(repo, host);
+    const result = await releaseWorkflow(repo, host);
 
-      assertEquals(result.released, true);
-      assertEquals(taggedRev, 'release-1.1.0-rev');
-      // from and type come from the release commit, not from HEAD's message
-      assertStringIncludes(tagMessage, 'from: 1.0.0');
-      assertStringIncludes(tagMessage, 'type: minor');
-    },
-  );
+    assert.equal(result.released, true);
+    assert.equal(taggedRev, 'release-1.1.0-rev');
+    // from and type come from the release commit, not from HEAD's message
+    assert.ok(tagMessage.includes('from: 1.0.0'), tagMessage);
+    assert.ok(tagMessage.includes('type: minor'), tagMessage);
+  });
 
-  await t.step('release notes stop at the release commit when run on a later commit', async () => {
+  await t.test('release notes stop at the release commit when run on a later commit', async () => {
     const scopes: Array<string | undefined> = [];
     const repo = createMockRepo({
       // HEAD is two commits after the release of 1.1.0, whose tag is missing.
@@ -537,10 +544,10 @@ Deno.test('releaseWorkflow', async (t) => {
 
     await releaseWorkflow(repo, createMockHost());
 
-    assertEquals(scopes, ['release-1.1.0-rev']);
+    assert.deepEqual(scopes, ['release-1.1.0-rev']);
   });
 
-  await t.step('release notes use the checkout when it is the release commit', async () => {
+  await t.test('release notes use the checkout when it is the release commit', async () => {
     const scopes: Array<string | undefined> = [];
     const repo = createMockRepo({
       ...atReleaseCommit('1.1.0', '1.0.0'),
@@ -552,10 +559,10 @@ Deno.test('releaseWorkflow', async (t) => {
 
     await releaseWorkflow(repo, createMockHost());
 
-    assertEquals(scopes, [undefined]);
+    assert.deepEqual(scopes, [undefined]);
   });
 
-  await t.step('refuses a tag that already points at another commit', async () => {
+  await t.test('refuses a tag that already points at another commit', async () => {
     const created: string[] = [];
     const repo = createMockRepo({
       ...atReleaseCommit('1.1.0', '1.0.0'),
@@ -584,17 +591,19 @@ Deno.test('releaseWorkflow', async (t) => {
       },
     });
 
-    const error = await assertRejects(() => releaseWorkflow(repo, host), PlsError);
-
-    assertEquals(error.code, 'TAG_ON_OTHER_COMMIT');
-    assertStringIncludes(error.message, 'v1.1.0');
-    assertStringIncludes(error.message, 'stray00');
-    assertStringIncludes(error.message, 'head-re');
-    assertStringIncludes(error.message, 'git push origin :refs/tags/v1.1.0');
-    assertEquals(created, []);
+    await assert.rejects(() => releaseWorkflow(repo, host), (error: unknown) => {
+      assert.ok(error instanceof PlsError);
+      assert.equal(error.code, 'TAG_ON_OTHER_COMMIT');
+      assert.ok(error.message.includes('v1.1.0'), error.message);
+      assert.ok(error.message.includes('stray00'), error.message);
+      assert.ok(error.message.includes('head-re'), error.message);
+      assert.ok(error.message.includes('git push origin :refs/tags/v1.1.0'), error.message);
+      return true;
+    });
+    assert.deepEqual(created, []);
   });
 
-  await t.step('leaves a tag from before adoption alone', async () => {
+  await t.test('leaves a tag from before adoption alone', async () => {
     // The project tagged v1.0.0 by hand, then adopted pls at 1.0.0: the commit
     // that set the version is the init commit, not a pls release commit.
     let tagCreated = false;
@@ -623,55 +632,49 @@ Deno.test('releaseWorkflow', async (t) => {
 
     const result = await releaseWorkflow(repo, host);
 
-    assertEquals(tagCreated, true);
-    assertEquals(result.alreadyExists, true);
-    assertEquals(result.url, 'https://github.com/test/releases/v1.0.0');
+    assert.equal(tagCreated, true);
+    assert.equal(result.alreadyExists, true);
+    assert.equal(result.url, 'https://github.com/test/releases/v1.0.0');
   });
 
-  await t.step(
-    'searches for the quoted version, so a prerelease is not mistaken for it',
-    async () => {
-      const searches: string[] = [];
-      const repo = createMockRepo({
-        ...atReleaseCommit('1.1.0', '1.1.0-beta.0'),
-        findCommitByContent: (search) => {
-          searches.push(search);
-          return Promise.resolve('head-rev');
-        },
-      });
+  await t.test('searches for the quoted version, so a prerelease is not mistaken for it', async () => {
+    const searches: string[] = [];
+    const repo = createMockRepo({
+      ...atReleaseCommit('1.1.0', '1.1.0-beta.0'),
+      findCommitByContent: (search) => {
+        searches.push(search);
+        return Promise.resolve('head-rev');
+      },
+    });
 
-      await releaseWorkflow(repo, createMockHost());
+    await releaseWorkflow(repo, createMockHost());
 
-      assertEquals(searches, ['"1.1.0"']);
-    },
-  );
+    assert.deepEqual(searches, ['"1.1.0"']);
+  });
 
-  await t.step(
-    'does nothing without .pls/versions.json, whatever the commit message says',
-    async () => {
-      let tagCreated = false;
-      const repo = createMockRepo({
-        getCommitMessage: () =>
-          Promise.resolve(
-            'chore: x\n\n---pls-release---\nversion: 5.0.0\nfrom: 1.0.0\ntype: major\n---pls-release---',
-          ),
-      });
-      const host = createMockHost({
-        createTag: () => {
-          tagCreated = true;
-          return Promise.resolve();
-        },
-      });
+  await t.test('does nothing without .pls/versions.json, whatever the commit message says', async () => {
+    let tagCreated = false;
+    const repo = createMockRepo({
+      getCommitMessage: () =>
+        Promise.resolve(
+          'chore: x\n\n---pls-release---\nversion: 5.0.0\nfrom: 1.0.0\ntype: major\n---pls-release---',
+        ),
+    });
+    const host = createMockHost({
+      createTag: () => {
+        tagCreated = true;
+        return Promise.resolve();
+      },
+    });
 
-      const result = await releaseWorkflow(repo, host);
+    const result = await releaseWorkflow(repo, host);
 
-      assertEquals(tagCreated, false);
-      assertEquals(result.version, null);
-    },
-  );
+    assert.equal(tagCreated, false);
+    assert.equal(result.version, null);
+  });
 });
 
-Deno.test('releaseWorkflow writes the CHANGELOG.md entry into the release', async (t) => {
+test('releaseWorkflow writes the CHANGELOG.md entry into the release', async (t) => {
   const changelog = '# Changelog\n\n## 1.1.0\n\n### ⚠️ Breaking Changes\n\n- drop v1\n\n' +
     '  the v1 handlers are gone\n\n### Features\n\n- add export\n\n## 1.0.0\n\n- Initial release\n';
 
@@ -705,36 +708,39 @@ Deno.test('releaseWorkflow writes the CHANGELOG.md entry into the release', asyn
     return { host, seen };
   };
 
-  await t.step('the release says what the changelog says for its version', async () => {
+  await t.test('the release says what the changelog says for its version', async () => {
     const { host, seen } = recording();
 
     await releaseWorkflow(repoWith({ 'CHANGELOG.md': changelog }), host);
 
-    assertEquals(
+    assert.equal(
       seen.body,
       '### ⚠️ Breaking Changes\n\n- drop v1\n\n  the v1 handlers are gone\n\n### Features\n\n- add export',
     );
   });
 
-  await t.step('the tag message lists the commits, a breaking one marked with "!"', async () => {
+  await t.test('the tag message lists the commits, a breaking one marked with "!"', async () => {
     const { host, seen } = recording();
 
     await releaseWorkflow(repoWith({ 'CHANGELOG.md': changelog }), host);
 
-    assertStringIncludes(seen.tagMessage, '## Changes\n- feat!: drop v1\n- feat: add export\n');
+    assert.ok(
+      seen.tagMessage.includes('## Changes\n- feat!: drop v1\n- feat: add export\n'),
+      seen.tagMessage,
+    );
   });
 
-  await t.step('without an entry for the version, the release lists the commits', async () => {
+  await t.test('without an entry for the version, the release lists the commits', async () => {
     const { host, seen } = recording();
 
     await releaseWorkflow(repoWith({ 'CHANGELOG.md': '# Changelog\n\n## 1.0.0\n\n- x\n' }), host);
-    assertEquals(seen.body, '## Changes\n- feat!: drop v1\n- feat: add export');
+    assert.equal(seen.body, '## Changes\n- feat!: drop v1\n- feat: add export');
 
     await releaseWorkflow(repoWith({}), host);
-    assertEquals(seen.body, '## Changes\n- feat!: drop v1\n- feat: add export');
+    assert.equal(seen.body, '## Changes\n- feat!: drop v1\n- feat: add export');
   });
 
-  await t.step('an entry longer than the host accepts becomes a link to it', async () => {
+  await t.test('an entry longer than the host accepts becomes a link to it', async () => {
     const { host, seen } = recording({
       releaseDescription: {
         commitReference: (rev) => rev,
@@ -745,7 +751,7 @@ Deno.test('releaseWorkflow writes the CHANGELOG.md entry into the release', asyn
 
     await releaseWorkflow(repoWith({ 'CHANGELOG.md': changelog }), host);
 
-    assertEquals(
+    assert.equal(
       seen.body,
       'The notes of this release are longer than a release description can be. ' +
         'They are in [CHANGELOG.md](https://host.test/blob/head-rev/CHANGELOG.md).',
@@ -753,7 +759,7 @@ Deno.test('releaseWorkflow writes the CHANGELOG.md entry into the release', asyn
   });
 });
 
-Deno.test('releaseWorkflow with a publish step', async (t) => {
+test('releaseWorkflow with a publish step', async (t) => {
   const prev = {
     name: 'v1.0.0',
     rev: 'prev-rev',
@@ -770,7 +776,7 @@ Deno.test('releaseWorkflow with a publish step', async (t) => {
     metadata: { version: '1.1.0', from: '1.0.0', type: 'minor' as const },
   };
 
-  await t.step('publishes after the tag and before the GitHub Release', async () => {
+  await t.test('publishes after the tag and before the GitHub Release', async () => {
     const order: string[] = [];
     const host = createMockHost({
       getTag: (name) => Promise.resolve(name === 'v1.0.0' ? prev : null),
@@ -791,12 +797,12 @@ Deno.test('releaseWorkflow with a publish step', async (t) => {
       },
     });
 
-    assertEquals(order, ['tag', 'publish 1.1.0 v1.1.0', 'release']);
-    assertEquals(result.released, true);
-    assertEquals(result.published, true);
+    assert.deepEqual(order, ['tag', 'publish 1.1.0 v1.1.0', 'release']);
+    assert.equal(result.released, true);
+    assert.equal(result.published, true);
   });
 
-  await t.step('a failed publish leaves the tag without its release', async () => {
+  await t.test('a failed publish leaves the tag without its release', async () => {
     let releaseCreated = false;
     const host = createMockHost({
       getTag: (name) => Promise.resolve(name === 'v1.0.0' ? prev : null),
@@ -806,22 +812,27 @@ Deno.test('releaseWorkflow with a publish step', async (t) => {
       },
     });
 
-    const error = await assertRejects(
+    await assert.rejects(
       () =>
         releaseWorkflow(createMockRepo(atReleaseCommit('1.1.0', '1.0.0')), host, {
           publish: () =>
             Promise.reject(new PlsError('exited with code 1', 'PUBLISH_COMMAND_FAILED')),
         }),
-      PlsError,
+      (error: unknown) => {
+        assert.ok(error instanceof PlsError);
+        assert.equal(error.code, 'PUBLISH_FAILED');
+        assert.ok(
+          error.message.includes('Tag v1.1.0 exists, but publishing it failed'),
+          error.message,
+        );
+        assert.ok(error.message.includes('run "pls release" again'), error.message);
+        return true;
+      },
     );
-
-    assertEquals(error.code, 'PUBLISH_FAILED');
-    assertStringIncludes(error.message, 'Tag v1.1.0 exists, but publishing it failed');
-    assertStringIncludes(error.message, 'run "pls release" again');
-    assertEquals(releaseCreated, false);
+    assert.equal(releaseCreated, false);
   });
 
-  await t.step('the next run publishes a tag that has no release yet', async () => {
+  await t.test('the next run publishes a tag that has no release yet', async () => {
     let published = 0;
     const host = createMockHost({
       getTag: (name) =>
@@ -836,13 +847,13 @@ Deno.test('releaseWorkflow with a publish step', async (t) => {
       },
     });
 
-    assertEquals(published, 1);
-    assertEquals(result.alreadyExists, true);
-    assertEquals(result.published, true);
-    assertEquals(result.url, 'https://github.com/test/releases/v1.1.0');
+    assert.equal(published, 1);
+    assert.equal(result.alreadyExists, true);
+    assert.equal(result.published, true);
+    assert.equal(result.url, 'https://github.com/test/releases/v1.1.0');
   });
 
-  await t.step('a complete release is not published again', async () => {
+  await t.test('a complete release is not published again', async () => {
     let published = 0;
     const host = createMockHost({
       getTag: (name) =>
@@ -857,11 +868,11 @@ Deno.test('releaseWorkflow with a publish step', async (t) => {
       },
     });
 
-    assertEquals(published, 0);
-    assertEquals(result.published, false);
+    assert.equal(published, 0);
+    assert.equal(result.published, false);
   });
 
-  await t.step('does not publish the version a project had when it adopted pls', async () => {
+  await t.test('does not publish the version a project had when it adopted pls', async () => {
     let published = 0;
     let releaseCreated = false;
     const repo = createMockRepo({
@@ -882,27 +893,32 @@ Deno.test('releaseWorkflow with a publish step', async (t) => {
       },
     });
 
-    assertEquals(published, 0);
-    assertEquals(result.published, false);
-    assertEquals(releaseCreated, true);
+    assert.equal(published, 0);
+    assert.equal(result.published, false);
+    assert.equal(releaseCreated, true);
   });
 
-  await t.step('says that the next run publishes again when the release then fails', async () => {
+  await t.test('says that the next run publishes again when the release then fails', async () => {
     const host = createMockHost({
       getTag: (name) => Promise.resolve(name === 'v1.0.0' ? prev : null),
       createRelease: () => Promise.reject(new PlsError('may not', 'GITHUB_FORBIDDEN')),
     });
 
-    const error = await assertRejects(
+    await assert.rejects(
       () =>
         releaseWorkflow(createMockRepo(atReleaseCommit('1.1.0', '1.0.0')), host, {
           publish: () => Promise.resolve(),
         }),
-      PlsError,
+      (error: unknown) => {
+        assert.ok(error instanceof PlsError);
+        assert.equal(error.code, 'RELEASE_CREATE_FAILED');
+        assert.equal(error.details?.published, true);
+        assert.ok(
+          error.message.includes('has to accept a version that is already published'),
+          error.message,
+        );
+        return true;
+      },
     );
-
-    assertEquals(error.code, 'RELEASE_CREATE_FAILED');
-    assertEquals(error.details?.published, true);
-    assertStringIncludes(error.message, 'has to accept a version that is already published');
   });
 });

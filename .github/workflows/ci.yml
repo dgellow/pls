@@ -134,6 +134,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # A few tests check what Deno does with pls's source (permissions, deno fmt).
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.9.x
+
       # The Node that runs the tests, and with them the npm package's wrapper, and on
       # darwin-x64 pls itself: the oldest Node pls runs on. test-npm-build runs Node 26.
       - uses: actions/setup-node@v6
