@@ -16,13 +16,18 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: denoland/setup-deno@v2
+      - uses: actions/setup-node@v6
         with:
-          deno-version: v2.9.x
-          cache: true
+          node-version: '26.13.1'
+          package-manager-cache: false
 
+      - name: Install dependencies
+        run: npm ci
+
+      # The jsr CLI (package.json) reads deno.json, and authenticates with the
+      # workflow's OIDC token. It fetches the Deno it publishes with itself.
       - name: Publish to JSR
-        run: deno publish
+        run: npx jsr publish
 
   build-npm:
     name: Build npm packages
