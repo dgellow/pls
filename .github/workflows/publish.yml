@@ -91,6 +91,11 @@ jobs:
           tar -xf npm.tar
           scripts/sign_macos npm/pls-darwin-arm64/bin/pls
 
+      # A few tests check what Deno does with pls's source (permissions, deno fmt).
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.9.x
+
       - uses: actions/setup-node@v6
         with:
           node-version: '26.13.1'
