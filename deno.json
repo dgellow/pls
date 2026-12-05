@@ -5,14 +5,14 @@
   "exports": {
     ".": "./src/cli/main.ts"
   },
-  "exclude": [
-    "test-monorepo/",
-    "sim/.cache/",
-    "sim/out/"
-  ],
   "publish": {
+    "include": [
+      "src/**/*.ts",
+      "README.md",
+      "LICENSE"
+    ],
     "exclude": [
-      "sim/"
+      "src/**/*_test.ts"
     ]
   },
   "imports": {

@@ -27,6 +27,10 @@ jobs:
       - name: Lint
         run: scripts/lint
 
+      # What publish.yml would upload to JSR, which serves `deno run -A jsr:@dgellow/pls`.
+      - name: Check the JSR package
+        run: npx jsr publish --dry-run
+
   test:
     runs-on: ubuntu-latest
     steps:
