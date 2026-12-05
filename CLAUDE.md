@@ -278,7 +278,7 @@ takes `PLS_UNDER_TEST` too. CI runs the tests on every platform pls ships for, w
 that are published.
 
 ```bash
-deno run -A scripts/build_npm.ts && scripts/install_npm_build
+node scripts/build_npm.ts && scripts/install_npm_build
 PLS_UNDER_TEST=npm scripts/test_node
 PLS_UNDER_TEST=executable scripts/test_node
 ```

@@ -1,12 +1,8 @@
 /**
  * Runtime access: process, environment, files and subprocesses.
  *
- * This is the only module in src/ (tests aside) that touches the runtime. It
- * is written against node: APIs, which Deno, Node and Bun all provide, so the
- * rest of pls does not depend on the runtime it runs on.
- *
- * One thing is runtime-specific: on Deno, programs are started with
- * Deno.Command (see runCommand and runShell).
+ * This is the only module in src/ (tests aside) that touches the runtime, on
+ * node: APIs.
  */
 
 import process from 'node:process';
@@ -81,49 +77,9 @@ export interface CommandOptions {
 /**
  * Run a program and collect its output. No shell is involved: the arguments
  * are passed as given. Rejects when the program cannot be started (for
- * example when it is not installed, or pls may not run it); a non-zero exit
- * code is not an error.
- *
- * On Deno this uses Deno.Command. Deno's version of node:child_process needs
- * unrestricted --allow-env, so with it a run that grants only the variables
- * pls reads (--allow-env=GITHUB_TOKEN --allow-run=git) could not start git.
+ * example when it is not installed); a non-zero exit code is not an error.
  */
 export function runCommand(
-  program: string,
-  commandArgs: string[],
-  options: CommandOptions = {},
-): Promise<CommandResult> {
-  const deno = (globalThis as { Deno?: typeof Deno }).Deno;
-  return deno
-    ? runCommandWithDeno(deno, program, commandArgs, options)
-    : runCommandWithNode(program, commandArgs, options);
-}
-
-async function runCommandWithDeno(
-  deno: typeof Deno,
-  program: string,
-  commandArgs: string[],
-  options: CommandOptions,
-): Promise<CommandResult> {
-  const { code, stdout, stderr } = await new deno.Command(program, {
-    args: commandArgs,
-    cwd: options.cwd,
-    stdin: 'null',
-    stdout: 'piped',
-    stderr: 'piped',
-  }).output();
-  return {
-    code,
-    stdout: new TextDecoder().decode(stdout),
-    stderr: new TextDecoder().decode(stderr),
-  };
-}
-
-/**
- * runCommand for runtimes other than Deno. Exported so the tests can run it
- * on Deno as well.
- */
-export function runCommandWithNode(
   program: string,
   commandArgs: string[],
   options: CommandOptions = {},
@@ -158,28 +114,6 @@ export function runCommandWithNode(
  * started.
  */
 export function runShell(
-  commandLine: string,
-  env: Record<string, string>,
-  options: CommandOptions = {},
-): Promise<number> {
-  const deno = (globalThis as { Deno?: typeof Deno }).Deno;
-  if (deno) {
-    const { shell, args, verbatim } = platformShell(commandLine);
-    return new deno.Command(shell, {
-      args,
-      windowsRawArguments: verbatim,
-      cwd: options.cwd,
-      env,
-      stdin: 'null',
-      stdout: 'inherit',
-      stderr: 'inherit',
-    }).output().then(({ code }) => code);
-  }
-  return runShellWithNode(commandLine, env, options);
-}
-
-/** runShell for runtimes other than Deno. Exported so the tests can run it on Deno as well. */
-export function runShellWithNode(
   commandLine: string,
   env: Record<string, string>,
   options: CommandOptions = {},

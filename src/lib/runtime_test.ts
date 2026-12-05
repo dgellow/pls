@@ -3,7 +3,7 @@ import { mkdir, readFile, realpath, stat, symlink, writeFile } from 'node:fs/pro
 import { join } from 'node:path';
 import process from 'node:process';
 import { test } from 'node:test';
-import { makeTempDir, removeDir, runProgram } from '../../tests/e2e/test_helpers.ts';
+import { makeTempDir, removeDir } from '../../tests/e2e/test_helpers.ts';
 import * as runtime from './runtime.ts';
 
 test('runtime', async (t) => {
@@ -110,43 +110,6 @@ test('runtime', async (t) => {
   await removeDir(dir);
 });
 
-test('runtime: runCommandWithNode behaves like runCommand', async (t) => {
-  const dir = await makeTempDir('pls-runtime-node-');
-
-  await t.test('output, exit code and working directory', async () => {
-    const ok = await runtime.runCommandWithNode('git', ['--version']);
-    assert.equal(ok.code, 0);
-    assert.equal(ok.stdout.startsWith('git version'), true);
-
-    const failed = await runtime.runCommandWithNode('git', ['no-such-subcommand']);
-    assert.equal(failed.code !== 0, true);
-    assert.equal(failed.stderr.includes('no-such-subcommand'), true);
-
-    await runtime.runCommandWithNode('git', ['init', '--quiet'], { cwd: dir });
-    const top = await runtime.runCommandWithNode('git', ['rev-parse', '--show-toplevel'], {
-      cwd: dir,
-    });
-    assert.equal(await realpath(top.stdout.trim()), await realpath(dir));
-  });
-
-  await t.test('output larger than a pipe buffer', async () => {
-    const big = 'x'.repeat(3 * 1024 * 1024);
-    await runtime.writeTextFile(join(dir, 'big.txt'), big);
-    const result = await runtime.runCommandWithNode(
-      'git',
-      ['--no-pager', 'grep', '--no-index', '-h', 'x', 'big.txt'],
-      { cwd: dir },
-    );
-    assert.equal(result.stdout.length, big.length + 1);
-  });
-
-  await t.test('rejects when the program does not exist', async () => {
-    await assert.rejects(() => runtime.runCommandWithNode('pls-no-such-program', []));
-  });
-
-  await removeDir(dir);
-});
-
 test('runtime: runShell runs a command line with added variables', async (t) => {
   const dir = await makeTempDir('pls-runtime-shell-');
   // In the platform's shell, with double quotes, which cmd.exe reads its own way.
@@ -155,22 +118,12 @@ test('runtime: runShell runs a command line with added variables', async (t) => 
     ? 'echo "%PLS_TAG%"> tag.txt && exit /b 3'
     : 'printf \'"%s"\' "$PLS_TAG" > tag.txt && exit 3';
 
-  for (
-    const [name, run] of [
-      ['runShell', () => runtime.runShell(commandLine, { PLS_TAG: 'v1.2.3' }, { cwd: dir })],
-      [
-        'runShellWithNode',
-        () => runtime.runShellWithNode(commandLine, { PLS_TAG: 'v1.2.4' }, { cwd: dir }),
-      ],
-    ] as const
-  ) {
-    await t.test(`${name}: exit code, variables, working directory`, async () => {
-      assert.equal(await run(), 3);
-      // echo ends the line with CRLF; printf writes none.
-      const tag = (await runtime.readTextFile(join(dir, 'tag.txt'))).trimEnd();
-      assert.equal(tag, name === 'runShell' ? '"v1.2.3"' : '"v1.2.4"');
-    });
-  }
+  await t.test('runShell: exit code, variables, working directory', async () => {
+    assert.equal(await runtime.runShell(commandLine, { PLS_TAG: 'v1.2.3' }, { cwd: dir }), 3);
+    // echo ends the line with CRLF; printf writes none.
+    const tag = (await runtime.readTextFile(join(dir, 'tag.txt'))).trimEnd();
+    assert.equal(tag, '"v1.2.3"');
+  });
 
   await t.test('keeps the rest of the environment', async () => {
     const pathIsSet = windows ? 'if defined PATH (exit /b 0) else (exit /b 1)' : 'test -n "$PATH"';
@@ -178,57 +131,4 @@ test('runtime: runShell runs a command line with added variables', async (t) => 
   });
 
   await removeDir(dir);
-});
-
-/**
- * Run runtime.runCommand('git', ['--version']) in a Deno that has only the
- * given permissions, as a user who grants pls only what it needs starts it.
- * What it did: the result, or the message it rejected with.
- */
-async function runGitWithDenoPermissions(
-  permissions: string[],
-): Promise<{ result?: runtime.CommandResult; rejected?: string }> {
-  const dir = await makeTempDir('pls-runtime-permissions-');
-  try {
-    const script = join(dir, 'run_git.ts');
-    await writeFile(
-      script,
-      `import { runCommand } from ${JSON.stringify(new URL('./runtime.ts', import.meta.url).href)};
-try {
-  console.log(JSON.stringify({ result: await runCommand('git', ['--version']) }));
-} catch (error) {
-  console.log(JSON.stringify({ rejected: error instanceof Error ? error.message : String(error) }));
-}
-`,
-    );
-    // The deno on PATH, by name: Deno's node:child_process starts its own
-    // executable (process.execPath) as if it were Node, with every permission.
-    const deno = await runProgram(
-      'deno',
-      ['run', '--no-prompt', '--no-config', ...permissions, script],
-      { cwd: dir },
-    );
-    assert.equal(deno.code, 0, deno.stderr);
-    return JSON.parse(deno.stdout);
-  } finally {
-    await removeDir(dir);
-  }
-}
-
-// A user who grants pls only what it needs (git, and the variables it reads)
-// must still get git started. Deno's node:child_process cannot do that.
-test('runtime: runCommand starts git without unrestricted env permission', async () => {
-  const { result, rejected } = await runGitWithDenoPermissions([
-    '--allow-run=git',
-    '--allow-env=GITHUB_TOKEN',
-  ]);
-  assert.equal(rejected, undefined);
-  assert.equal(result?.code, 0);
-  assert.equal(result?.stdout.startsWith('git version'), true);
-});
-
-test('runtime: a program pls may not run is an error, not an empty answer', async () => {
-  const { result, rejected } = await runGitWithDenoPermissions([]);
-  assert.equal(result, undefined);
-  assert.equal(typeof rejected, 'string');
 });

@@ -52,13 +52,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # scripts/build_npm.ts, which builds pls, still runs on Deno (SAM-1022).
-      - uses: denoland/setup-deno@v2
-        if: ${{ matrix.tool == 'pls' }}
-        with:
-          deno-version: v2.9.x
-          cache: true
-
       # The simulator runs on Node, and so do release-please, changesets and
       # semantic-release. 22 is the version their verdicts were established on.
       - uses: actions/setup-node@v6
@@ -86,7 +79,7 @@ jobs:
       - name: Build and install the pls executable
         if: ${{ matrix.tool == 'pls' }}
         run: |
-          deno run -A scripts/build_npm.ts --platform linux-x64
+          node scripts/build_npm.ts --platform linux-x64
           scripts/install_npm_build
           echo "PLS_UNDER_TEST=executable" >> "$GITHUB_ENV"
 

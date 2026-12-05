@@ -52,6 +52,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # A few tests check what Deno does with pls's source (permissions, deno fmt).
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.9.x
@@ -67,9 +68,13 @@ jobs:
       - name: Update npm
         run: npm install -g npm@12 && npm --version
 
+      # esbuild, which bundles pls, and the packages the tests import.
+      - name: Install the dependencies
+        run: npm ci
+
       # All five packages, built on Linux exactly as publish.yml does.
       - name: Build npm packages
-        run: deno run -A scripts/build_npm.ts
+        run: node scripts/build_npm.ts
 
       - name: Test CLI binary
         run: |
@@ -91,9 +96,6 @@ jobs:
         with:
           node-version: '26.13.1'
           package-manager-cache: false
-
-      - name: Install the test dependencies
-        run: npm ci
 
       # From the tarballs `npm publish` would upload, as a user's `npm install` does.
       - name: Install the npm packages
